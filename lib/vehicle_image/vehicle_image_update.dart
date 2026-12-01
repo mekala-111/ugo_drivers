@@ -1,3 +1,4 @@
+import '/services/document_image_preview.dart';
 // ignore_for_file: unused_field, unused_element
 
 import '/backend/api_requests/api_calls.dart';
@@ -131,6 +132,9 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
     _insuranceExpiryController.addListener(() {
       FFAppState().insuranceExpiryDate = _insuranceExpiryController.text.trim();
     });
+    _fitnessExpiryController.addListener(() {
+      FFAppState().fitnessExpiryDate = _fitnessExpiryController.text.trim();
+    });
     _pollutionExpiryController.addListener(() {
       FFAppState().pollutionExpiryDate = _pollutionExpiryController.text.trim();
     });
@@ -202,6 +206,9 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
     if (FFAppState().insuranceExpiryDate.isNotEmpty) {
       _insuranceExpiryController.text = FFAppState().insuranceExpiryDate;
     }
+    if (FFAppState().fitnessExpiryDate.isNotEmpty) {
+      _fitnessExpiryController.text = FFAppState().fitnessExpiryDate;
+    }
     if (FFAppState().pollutionExpiryDate.isNotEmpty) {
       _pollutionExpiryController.text = FFAppState().pollutionExpiryDate;
     }
@@ -239,12 +246,21 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
       } catch (e) {
         debugPrint('Insurance decode error: $e');
       }
-    } else if (FFAppState().insuranceImage?.bytes != null &&
-        FFAppState().insuranceImage!.bytes!.isNotEmpty) {
+    } else if ((FFAppState().insurancePdf ?? FFAppState().insuranceImage)
+                ?.bytes !=
+            null &&
+        (FFAppState().insurancePdf ?? FFAppState().insuranceImage)!
+            .bytes!
+            .isNotEmpty) {
       setState(() {
-        _insuranceImage = FFAppState().insuranceImage;
+        _insuranceImage =
+            FFAppState().insurancePdf ?? FFAppState().insuranceImage;
         _isInsuranceValid = true;
       });
+    }
+    if (FFAppState().fitnessCertificateImage?.bytes != null &&
+        FFAppState().fitnessCertificateImage!.bytes!.isNotEmpty) {
+      setState(() => _fitnessImage = FFAppState().fitnessCertificateImage);
     }
   }
 
@@ -371,26 +387,28 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
                     _buildDateField(
                       controller: _insuranceExpiryController,
                       label: 'Insurance Expiry Date',
-                      hint: 'Tap to select date',
+                      hint: 'No date available',
                       icon: Icons.event,
                     ),
                     const SizedBox(height: 16),
                     _buildExtraImageUpload(
                       image: _insuranceImage,
                       isValid: _isInsuranceValid,
+                      label: 'Upload insurance document (optional)',
                       onImageSelected: _onInsuranceSelected,
                     ),
                     const SizedBox(height: 24),
                     _buildDateField(
                       controller: _fitnessExpiryController,
                       label: 'Fitness Certificate Expiry Date',
-                      hint: 'Tap to select date',
+                      hint: 'No date available',
                       icon: Icons.event_available,
                     ),
                     const SizedBox(height: 16),
                     _buildExtraImageUpload(
                       image: _fitnessImage,
                       isValid: _fitnessImage != null,
+                      label: 'Upload fitness certificate (optional)',
                       onImageSelected: _onFitnessSelected,
                     ),
                     // const SizedBox(height: 24),
@@ -734,59 +752,37 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
                 fontWeight: FontWeight.w600,
                 color: AppColors.textDark)),
         const SizedBox(height: 8),
-        InkWell(
-          onTap: () async {
-            final now = DateTime.now();
-            final picked = await showDatePickerForField(
-              context,
-              currentValue: controller.text,
-              firstDate: DateTime(now.year - 30, 1, 1),
-              lastDate: DateTime(now.year + 20, 12, 31),
-            );
-            if (picked != null) {
-              controller.text = picked;
-              setState(() {});
-            }
-          },
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: controller.text.isNotEmpty
-                    ? _primary
-                    : AppColors.greyBorder,
-                width: 1.5,
-              ),
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color:
+                  controller.text.isNotEmpty ? _primary : AppColors.greyBorder,
+              width: 1.5,
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            child: Row(
-              children: [
-                Icon(icon, color: _primary, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    controller.text.isEmpty ? hint : controller.text,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: controller.text.isEmpty
-                          ? AppColors.greyLight
-                          : AppColors.textDark,
-                    ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          child: Row(
+            children: [
+              Icon(icon, color: _primary, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  controller.text.isEmpty ? hint : controller.text,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: controller.text.isEmpty
+                        ? AppColors.greyLight
+                        : AppColors.textDark,
                   ),
                 ),
-                Icon(
-                    controller.text.isNotEmpty
-                        ? Icons.check_circle
-                        : Icons.calendar_month,
-                    color: controller.text.isNotEmpty
-                        ? AppColors.success
-                        : Colors.grey,
-                    size: 20),
-              ],
-            ),
+              ),
+              if (controller.text.isNotEmpty)
+                const Icon(Icons.check_circle,
+                    color: AppColors.success, size: 20),
+            ],
           ),
         ),
       ],
@@ -929,6 +925,10 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
   Widget _buildPhotoUpload(bool hasImage) {
     return GestureDetector(
       onTap: () async {
+        if (hasImage) {
+          await DocumentImagePreview.show(context, bytes: _vehicleImage?.bytes);
+          return;
+        }
         final selectedMedia = await selectMediaWithSourceBottomSheet(
             context: context, allowPhoto: true);
         if (selectedMedia != null &&
@@ -1057,11 +1057,17 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
   Widget _buildExtraImageUpload({
     required FFUploadedFile? image,
     required bool isValid,
+    required String label,
     required Function(FFUploadedFile?) onImageSelected,
   }) {
     bool hasImage = (image?.bytes != null && image!.bytes!.isNotEmpty);
     return GestureDetector(
       onTap: () async {
+        if (hasImage) {
+          await DocumentImagePreview.show(context,
+              bytes: image.bytes, onRemove: () => onImageSelected(null));
+          return;
+        }
         final selectedMedia = await selectMediaWithSourceBottomSheet(
             context: context, allowPhoto: true);
         if (selectedMedia != null &&
@@ -1105,7 +1111,7 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
                           size: 40, color: _primary),
                     ),
                     const SizedBox(height: 12),
-                    const Text('Tap to upload',
+                    Text(label,
                         style: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: AppColors.greySlate,
@@ -1619,6 +1625,10 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
     bool hasImg = image?.bytes != null && image!.bytes!.isNotEmpty;
     return GestureDetector(
       onTap: () async {
+        if (hasImg) {
+          await DocumentImagePreview.show(context, bytes: image.bytes);
+          return;
+        }
         final selectedMedia = await selectMediaWithSourceBottomSheet(
             context: context, allowPhoto: true);
         if (selectedMedia != null &&
@@ -1685,25 +1695,6 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
                     style: TextStyle(color: AppColors.greySlate, fontSize: 12)),
               ],
             )),
-          if (hasImg && isValid)
-            Positioned(
-                top: 10,
-                left: 10,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                      color: _primary, borderRadius: BorderRadius.circular(12)),
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.check, color: AppColors.white, size: 13),
-                    SizedBox(width: 3),
-                    Text('Valid',
-                        style: TextStyle(
-                            color: AppColors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700)),
-                  ]),
-                )),
         ]),
       ),
     );
@@ -1720,11 +1711,7 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
     bool isFormValid = hasVehicleType &&
         _makeController.text.isNotEmpty &&
         _modelController.text.isNotEmpty &&
-        hasImage &&
-        _insuranceImage != null &&
-        _insuranceExpiryController.text.trim().isNotEmpty &&
-        _fitnessImage != null &&
-        _fitnessExpiryController.text.trim().isNotEmpty;
+        hasImage;
 
     return Container(
       width: double.infinity,
@@ -1784,6 +1771,7 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
                   FFAppState().fitnessExpiryDate =
                       _fitnessExpiryController.text;
                   FFAppState().fitnessCertificateImage = _fitnessImage;
+                  FFAppState().setDocumentPendingUpload('vehicleImage', true);
                   if (_vehicleImage?.bytes != null) {
                     FFAppState().vehicleBase64 =
                         base64Encode(_vehicleImage!.bytes!);
@@ -1829,6 +1817,8 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
                       );
                       if (!mounted) return;
                       if (res.succeeded) {
+                        FFAppState()
+                            .setDocumentPendingUpload('vehicleImage', false);
                         _showSnackBar('Vehicle details saved successfully!');
                       } else {
                         _showSnackBar(
@@ -1845,6 +1835,7 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
                       return;
                     }
                   } else {
+                    FFAppState().setDocumentPendingUpload('vehicleImage', true);
                     _showSnackBar('Vehicle details saved successfully!');
                   }
                   await Future.delayed(const Duration(milliseconds: 600));
@@ -1861,17 +1852,6 @@ class _VehicleImageUpdateWidgetState extends State<VehicleImageUpdateWidget>
                     _showSnackBar('Please select vehicle model', isError: true);
                   } else if (!hasImage) {
                     _showSnackBar('Please upload vehicle photo', isError: true);
-                  } else if (_insuranceImage == null) {
-                    _showSnackBar('Please upload insurance document',
-                        isError: true);
-                  } else if (_insuranceExpiryController.text.trim().isEmpty) {
-                    _showSnackBar('Please select insurance expiry date',
-                        isError: true);
-                  } else if (_fitnessImage == null ||
-                      _fitnessExpiryController.text.trim().isEmpty) {
-                    _showSnackBar(
-                        'Please upload fitness certificate and select expiry date',
-                        isError: true);
                   }
                 },
           child: Center(

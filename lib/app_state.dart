@@ -13,6 +13,36 @@ class FFAppState extends ChangeNotifier {
   }
 
   FFAppState._internal();
+  static const _pendingDocumentUploadsKey = 'ff_pendingDocumentUploads';
+  final Set<String> _pendingDocumentUploads = <String>{};
+
+  bool isDocumentPendingUpload(String key) =>
+      _pendingDocumentUploads.contains(key);
+
+  void setDocumentPendingUpload(String key, bool pending) {
+    if (pending) {
+      _pendingDocumentUploads.add(key);
+    } else {
+      _pendingDocumentUploads.remove(key);
+    }
+    if (pending) {
+      prefs.setStringList(
+          _pendingDocumentUploadsKey, _pendingDocumentUploads.toList());
+    } else if (_pendingDocumentUploads.isEmpty) {
+      prefs.remove(_pendingDocumentUploadsKey);
+    } else {
+      prefs.setStringList(
+          _pendingDocumentUploadsKey, _pendingDocumentUploads.toList());
+    }
+    notifyListeners();
+  }
+
+  void clearPendingDocumentUploads() {
+    _pendingDocumentUploads.clear();
+    prefs.remove(_pendingDocumentUploadsKey);
+    notifyListeners();
+  }
+
   int notificationUnreadCount = 0;
 
   bool hasProfilePhoto = false;
@@ -79,6 +109,9 @@ class FFAppState extends ChangeNotifier {
 
   Future initializePersistedState() async {
     prefs = await SharedPreferences.getInstance();
+    _pendingDocumentUploads
+      ..clear()
+      ..addAll(prefs.getStringList(_pendingDocumentUploadsKey) ?? const []);
     SecureStorageService.instance.init();
     try {
       final sec = SecureStorageService.instance;
@@ -234,6 +267,10 @@ class FFAppState extends ChangeNotifier {
     _safeInit(() {
       _profilePhotoBase64 = prefs.getString('ff_profilePhotoBase64') ?? '';
     });
+    _safeInit(() {
+      _profilePhotoPendingUpload =
+          prefs.getBool('ff_profilePhotoPendingUpload') ?? false;
+    });
 
     _safeInit(() {
       _licenseFrontImageUrl = prefs.getString('ff_licenseFrontImageUrl') ?? '';
@@ -347,6 +384,26 @@ class FFAppState extends ChangeNotifier {
       _profilePhoto = FFUploadedFile(
         name: 'profile.jpg',
         bytes: base64Decode(_profilePhotoBase64),
+      );
+    }
+
+    // Aadhaar and PAN images are loaded from secure storage during app-state
+    // initialization. Restore their in-memory files too, so Manage Documents
+    // can show locally saved documents as ready to submit after navigation or
+    // an app restart.
+    if (_aadharFrontBase64.isNotEmpty) {
+      final aadhaarFront = FFUploadedFile(
+        name: 'aadhaar_front.jpg',
+        bytes: base64Decode(_aadharFrontBase64),
+      );
+      _aadharImage ??= aadhaarFront;
+      _aadhaarFrontImage ??= aadhaarFront;
+    }
+
+    if (_panBase64.isNotEmpty) {
+      _panImage ??= FFUploadedFile(
+        name: 'pan_card.jpg',
+        bytes: base64Decode(_panBase64),
       );
     }
 
@@ -1322,6 +1379,18 @@ class FFAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _profilePhotoPendingUpload = false;
+  bool get profilePhotoPendingUpload => _profilePhotoPendingUpload;
+  set profilePhotoPendingUpload(bool value) {
+    _profilePhotoPendingUpload = value;
+    if (value) {
+      prefs.setBool('ff_profilePhotoPendingUpload', true);
+    } else {
+      prefs.remove('ff_profilePhotoPendingUpload');
+    }
+    notifyListeners();
+  }
+
   FFUploadedFile? _profilePhoto;
   FFUploadedFile? get profilePhoto => _profilePhoto;
   set profilePhoto(FFUploadedFile? value) {
@@ -1485,6 +1554,7 @@ class FFAppState extends ChangeNotifier {
 
   Future<void> clearAppState() async {
     await prefs.clear();
+    _pendingDocumentUploads.clear();
 
     // Auth
     _accessToken = '';
@@ -1526,6 +1596,8 @@ class FFAppState extends ChangeNotifier {
     _profilePhotoUrl = '';
     _profilePhotoBase64 = '';
     _profilePhoto = null;
+    _profilePhotoPendingUpload = false;
+    prefs.remove('ff_profilePhotoPendingUpload');
 
     // 🔥 PAN
     _panImageUrl = '';

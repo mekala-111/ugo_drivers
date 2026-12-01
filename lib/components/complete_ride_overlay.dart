@@ -3,6 +3,7 @@ import 'package:ugo_driver/constants/app_colors.dart';
 import 'package:ugo_driver/constants/responsive.dart';
 import 'package:ugo_driver/flutter_flow/flutter_flow_util.dart';
 import 'package:ugo_driver/components/rich_address_from_lat_lng.dart';
+import 'package:ugo_driver/services/ride_navigation_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../home/ride_request_model.dart';
 
@@ -20,30 +21,6 @@ class RideCompleteOverlay extends StatelessWidget {
     this.isLoading = false,
     this.onChat,
   });
-
-  // ✅ Universal Map Launcher
-  Future<void> _launchMap(double? lat, double? lng) async {
-    if (lat == null || lng == null || (lat == 0.0 && lng == 0.0)) {
-      debugPrint('❌ Error: Invalid Coordinates ($lat, $lng)');
-      return;
-    }
-
-    final Uri googleMapsUrl = Uri.parse('google.navigation:q=$lat,$lng&mode=d');
-    final Uri browserUrl =
-        Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
-
-    try {
-      if (await canLaunchUrl(googleMapsUrl)) {
-        await launchUrl(googleMapsUrl);
-      } else if (await canLaunchUrl(browserUrl)) {
-        await launchUrl(browserUrl, mode: LaunchMode.externalApplication);
-      } else {
-        debugPrint('❌ Could not launch maps url');
-      }
-    } catch (e) {
-      debugPrint('❌ Map Launch Error: $e');
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +43,19 @@ class RideCompleteOverlay extends StatelessWidget {
               child: Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  onTap: () => _launchMap(ride.dropLat, ride.dropLng),
+                  onTap: () async {
+                    if (ride.pickupLat != 0 &&
+                        ride.pickupLng != 0 &&
+                        ride.dropLat != 0 &&
+                        ride.dropLng != 0) {
+                      await RideNavigationService.forBookedTrip(
+                        pickupLat: ride.pickupLat,
+                        pickupLng: ride.pickupLng,
+                        dropLat: ride.dropLat,
+                        dropLng: ride.dropLng,
+                      );
+                    }
+                  },
                   borderRadius: BorderRadius.circular(30),
                   child: Container(
                     height: Responsive.buttonHeight(context, base: 44),

@@ -65,7 +65,7 @@ class MapContainer extends StatelessWidget {
               shadowColor: Colors.black26,
               shape: const CircleBorder(),
               child: IconButton(
-                tooltip: 'Show full route',
+                tooltip: 'Center map',
                 onPressed: () => onMapPrimaryAction!(),
                 icon: const Icon(
                   Icons.my_location_rounded,

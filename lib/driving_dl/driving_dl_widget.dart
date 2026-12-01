@@ -1,6 +1,8 @@
+import '/services/document_review_status.dart';
+import '/services/document_image_preview.dart';
 import '/backend/api_requests/api_calls.dart';
-import '/components/date_picker_field.dart';
 import '/services/driver_signup_submit_service.dart';
+import '/services/license_ocr.dart';
 import '/constants/app_colors.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -8,13 +10,14 @@ import '/flutter_flow/flutter_flow_widgets.dart';
 import '/flutter_flow/upload_data.dart';
 import '/utils/input_validators.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_ml_kit/google_ml_kit.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'dart:convert';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
+import 'package:image/image.dart' as img;
 import 'driving_dl_model.dart';
 export 'driving_dl_model.dart';
 
@@ -47,7 +50,9 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
 
   bool _isLicenseNumberValid = false;
   bool _isProcessingOCR = false;
+  bool _isProcessingBackOCR = false;
   bool _isSubmitting = false;
+  late Future<bool> _licenceApproved;
 
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
@@ -55,6 +60,7 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
   @override
   void initState() {
     super.initState();
+    _licenceApproved = DocumentReviewStatus.isApproved('licence');
     _model = createModel(context, () => DrivingDlModel());
 
     _animationController = AnimationController(
@@ -165,8 +171,26 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
         FFAppState().update(() {});
       }
     }
-    if (FFAppState().licenseExpiryDate.isNotEmpty) {
-      _licenseExpiryController.text = FFAppState().licenseExpiryDate;
+    // Recompute expiry from the saved back photo; never restore a stale date
+    // that may have come from the front-side issue date.
+    _licenseExpiryController.clear();
+    FFAppState().licenseExpiryDate = '';
+    FFAppState().update(() {});
+    _refreshSavedBackExpiry();
+  }
+
+  Future<void> _refreshSavedBackExpiry() async {
+    final bytes = _backImage?.bytes;
+    if (bytes == null || bytes.isEmpty) return;
+    try {
+      final expiry = await LicenseOcr.expiryDateFromImage(bytes);
+      if (expiry == null || !mounted) return;
+      _licenseExpiryController.text = expiry;
+      FFAppState().licenseExpiryDate = expiry;
+      FFAppState().update(() {});
+    } catch (error) {
+      debugPrint(
+          'Could not refresh saved licence expiry from back image: $error');
     }
   }
 
@@ -188,60 +212,124 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
 
     setState(() => _isProcessingOCR = true);
 
+    TextRecognizer? textRecognizer;
+    String? lastOcrError;
     try {
-      // Save image to temporary file
-      final tempDir = await getTemporaryDirectory();
-      final file = File('${tempDir.path}/temp_license.jpg');
-      await file.writeAsBytes(image.bytes!);
-
-      // Initialize text recognizer
-      final inputImage = InputImage.fromFile(file);
-      final textRecognizer =
-          TextRecognizer(script: TextRecognitionScript.latin);
-      final RecognizedText recognizedText =
-          await textRecognizer.processImage(inputImage);
-
-      debugPrint('📝 OCR Text Extracted:');
-      debugPrint(recognizedText.text);
-
-      // Extract DL number using regex
-      String? dlNumber = _extractDLNumber(recognizedText.text);
-
-      if (dlNumber != null) {
+      textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
+      final uprightBytes = await compute(_decodeDlPhoto, image.bytes!);
+      final source =
+          uprightBytes == null ? null : img.decodeImage(uprightBytes);
+      if (source == null) throw StateError('Could not decode licence photo');
+      final upright = source;
+      String recognizedText = '';
+      String? dlNumber;
+      for (final angle in [0, 90, 270, 180]) {
+        final oriented = angle == 0
+            ? upright
+            : img.copyRotate(upright, angle: angle.toDouble());
+        // OCR the full image and an enlarged centre band separately. The DL
+        // number on AP smart cards is a small single line and gets missed when
+        // recognized together with the portrait, address and hologram.
+        // Upscale only the upper number band. Enlarging full camera images
+        // repeatedly can exhaust memory on mid-range Android devices.
+        final cropX = (oriented.width * 0.08).round();
+        final cropY = (oriented.height * 0.12).round();
+        final numberBand = img.copyCrop(
+          oriented,
+          x: cropX,
+          y: cropY,
+          width: (oriented.width * 0.84)
+              .round()
+              .clamp(1, oriented.width - cropX)
+              .toInt(),
+          height: (oriented.height * 0.52)
+              .round()
+              .clamp(1, oriented.height - cropY)
+              .toInt(),
+        );
+        final variants = <img.Image>[
+          oriented,
+          img.copyResize(numberBand,
+              width: numberBand.width * 2,
+              interpolation: img.Interpolation.cubic),
+        ];
+        for (var variantIndex = 0;
+            variantIndex < variants.length;
+            variantIndex++) {
+          final inputBytes = img.encodeJpg(variants[variantIndex], quality: 96);
+          final tempDir = await getTemporaryDirectory();
+          final file = File('${tempDir.path}/dl_${angle}_$variantIndex.jpg');
+          try {
+            await file.writeAsBytes(inputBytes, flush: true);
+            final result =
+                await textRecognizer.processImage(InputImage.fromFile(file));
+            recognizedText = '$recognizedText\n${result.text}';
+            dlNumber = _extractDLNumber(recognizedText);
+          } catch (error) {
+            lastOcrError = error.toString();
+            debugPrint('DL OCR pass $angle/$variantIndex failed: $error');
+          } finally {
+            if (await file.exists()) await file.delete();
+          }
+          if (dlNumber != null) break;
+        }
+        if (dlNumber != null) break;
+      }
+      final frontProblem = LicenseOcr.frontProblem(recognizedText, dlNumber);
+      if (frontProblem != null) {
+        _showSnackBar(frontProblem, isError: true);
         setState(() {
-          _licenseNumberController.text = dlNumber;
-          _isLicenseNumberValid = _validateLicenseNumber(dlNumber) == null;
+          _frontImage = null;
+          _isFrontValid = false;
+        });
+        FFAppState().imageLicense = null;
+        FFAppState().licenseFrontBase64 = '';
+        return;
+      }
+      setState(() {
+        _licenceApproved = Future.value(false);
+      });
+      if (mounted && dlNumber != null) {
+        final recognizedNumber = dlNumber;
+        setState(() {
+          _licenseNumberController.text = recognizedNumber;
+          _isLicenseNumberValid =
+              _validateLicenseNumber(recognizedNumber) == null;
         });
 
         // Save to FFAppState
-        FFAppState().licenseNumber = dlNumber;
+        FFAppState().licenseNumber = recognizedNumber;
         FFAppState().update(() {});
 
         _showSnackBar(FFLocalizations.of(context)
             .getText('dl0023')
-            .replaceAll('%1', dlNumber));
-        debugPrint('✅ DL Number extracted: $dlNumber');
+            .replaceAll('%1', recognizedNumber));
+        debugPrint('✅ DL Number extracted');
       } else {
-        _showSnackBar(FFLocalizations.of(context).getText('dl0024'),
+        _showSnackBar(
+            'Photo saved, but the licence number was not clear enough to detect. Retake the front photo in bright, even light, with the full card flat and in focus. Avoid glare and shadows.',
             isError: true);
-        debugPrint('❌ No valid DL number found in text');
       }
-
-      // Cleanup
-      await textRecognizer.close();
-      await file.delete();
     } catch (e) {
       debugPrint('❌ OCR Error: $e');
-      _showSnackBar(FFLocalizations.of(context).getText('dl0025'),
+      _showSnackBar(
+          'Photo saved, but text recognition could not process it. Try choosing the licence image again in brighter, sharper quality.',
           isError: true);
     } finally {
+      try {
+        await textRecognizer?.close();
+      } catch (_) {}
+      if (lastOcrError != null && mounted) {
+        debugPrint(
+            'DL OCR encountered recognition errors; the uploaded photo was kept.');
+      }
       setState(() => _isProcessingOCR = false);
     }
   }
 
   // Extract DL number from OCR text (Parivahan-style + TS-style segments)
   String? _extractDLNumber(String text) {
-    final cleanedText = text.replaceAll(RegExp(r'\s+'), '');
+    final cleanedText = text.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 
     final patterns = <RegExp>[
       RegExp(r'[A-Z]{3,5}[-\s]?[0-9]{10,12}', caseSensitive: false),
@@ -264,6 +352,33 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
         if (InputValidators.isValidLicense(normalized)) {
           return InputValidators.formatDrivingLicenseForDisplay(normalized);
         }
+      }
+    }
+
+    // ML Kit commonly reads O/0, I/1, S/5 and B/8 interchangeably on
+    // reflective licence cards. Try those substitutions only in their
+    // expected letter or digit positions, then keep the normal DL validator.
+    final candidates = RegExp(r'[A-Z0-9]{13,18}')
+        .allMatches(text.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), ''));
+    for (final match in candidates) {
+      final token = match.group(0)!;
+      for (var prefixLength = 2; prefixLength <= 5; prefixLength++) {
+        if (token.length - prefixLength < 10) continue;
+        final letters = token
+            .substring(0, prefixLength)
+            .replaceAll('0', 'O')
+            .replaceAll('1', 'I')
+            .replaceAll('5', 'S')
+            .replaceAll('8', 'B');
+        final digits = token
+            .substring(prefixLength)
+            .replaceAll(RegExp(r'[OQD]'), '0')
+            .replaceAll(RegExp(r'[IL]'), '1')
+            .replaceAll('S', '5')
+            .replaceAll('B', '8')
+            .replaceAll('Z', '2');
+        final repaired = '$letters$digits';
+        if (InputValidators.isValidLicense(repaired)) return repaired;
       }
     }
 
@@ -293,6 +408,7 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
   }
 
   void _showSnackBar(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
@@ -310,7 +426,7 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         margin: const EdgeInsets.all(16),
-        duration: const Duration(seconds: 3),
+        duration: Duration(seconds: isError ? 7 : 3),
       ),
     );
   }
@@ -368,7 +484,10 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
           ),
           const SizedBox(height: 16),
           GestureDetector(
-            onTap: onTap,
+            onTap: hasImage
+                ? () => DocumentImagePreview.show(context,
+                    bytes: image?.bytes, url: imageUrl)
+                : onTap,
             child: Container(
               width: double.infinity,
               height: 180.0,
@@ -486,11 +605,56 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                       ),
                     ),
 
-                  if (hasImage && isValid)
-                    Center(
-                      child: CustomPaint(
-                        size: const Size(120, 120),
-                        painter: VerifiedStampPainter(),
+                  if (_isProcessingBackOCR && !isFront)
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(14.0),
+                      ),
+                      child: const Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            CircularProgressIndicator(
+                                color: AppColors.registrationOrange),
+                            SizedBox(height: 16),
+                            Text(
+                              'Reading licence expiry date...',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  if (hasImage)
+                    FutureBuilder<bool>(
+                      future: _licenceApproved,
+                      builder: (context, snapshot) => snapshot.data == true
+                          ? Center(
+                              child: CustomPaint(
+                                size: const Size(120, 120),
+                                painter: VerifiedStampPainter(),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  if (hasImage)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: TextButton.icon(
+                        onPressed: onTap,
+                        icon: const Icon(Icons.edit, size: 16),
+                        label: const Text('Replace'),
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                        ),
                       ),
                     ),
                   if (hasImage)
@@ -714,6 +878,9 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                               await selectMediaWithSourceBottomSheet(
                             context: context,
                             allowPhoto: true,
+                            maxWidth: 1920,
+                            maxHeight: 1920,
+                            imageQuality: 82,
                           );
                           if (selectedMedia != null &&
                               selectedMedia.every((m) =>
@@ -738,6 +905,9 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                             if (selectedUploadedFiles.isNotEmpty) {
                               setState(() {
                                 _frontImage = selectedUploadedFiles.first;
+                                _licenseNumberController.clear();
+                                _isLicenseNumberValid = false;
+                                _licenseExpiryController.clear();
                                 _model.uploadedLocalFile_uploadDataQhu =
                                     _frontImage!;
                                 _frontImageUrl = null;
@@ -750,9 +920,6 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                                     base64Encode(_frontImage!.bytes!);
                               }
                               FFAppState().update(() {});
-                              _showSnackBar(FFLocalizations.of(context)
-                                  .getText('doc0003'));
-
                               // 🔥 AUTO-EXTRACT DL NUMBER
                               await _extractDLNumberFromImage(_frontImage!);
                             }
@@ -761,6 +928,8 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                         onRemove: () {
                           setState(() {
                             _frontImage = null;
+                            _licenseNumberController.clear();
+                            _isLicenseNumberValid = false;
                             _frontImageUrl = null;
                             _isFrontValid = false;
                           });
@@ -790,6 +959,9 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                               await selectMediaWithSourceBottomSheet(
                             context: context,
                             allowPhoto: true,
+                            maxWidth: 1920,
+                            maxHeight: 1920,
+                            imageQuality: 82,
                           );
                           if (selectedMedia != null &&
                               selectedMedia.every((m) =>
@@ -812,20 +984,61 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                               debugPrint('❌ Error: $e');
                             }
                             if (selectedUploadedFiles.isNotEmpty) {
+                              final backImage = selectedUploadedFiles.first;
                               setState(() {
-                                _backImage = selectedUploadedFiles.first;
+                                _licenceApproved = Future.value(false);
+                                _backImage = backImage;
                                 _backImageUrl = null;
                                 _isBackValid = true;
+                                _isProcessingBackOCR = true;
                               });
-
-                              FFAppState().licenseBackImage = _backImage;
-                              if (_backImage?.bytes != null) {
-                                FFAppState().licenseBackBase64 =
-                                    base64Encode(_backImage!.bytes!);
-                              }
+                              FFAppState().licenseBackImage = backImage;
+                              FFAppState().licenseBackImageUrl = '';
+                              FFAppState().licenseBackBase64 =
+                                  base64Encode(backImage.bytes!);
+                              // Re-read expiry from the newly selected back;
+                              // don't leave a stale issue date from front OCR.
+                              _licenseExpiryController.clear();
+                              FFAppState().licenseExpiryDate = '';
                               FFAppState().update(() {});
-                              _showSnackBar(FFLocalizations.of(context)
-                                  .getText('doc0004'));
+
+                              try {
+                                final backText =
+                                    await LicenseOcr.readText(backImage.bytes!);
+                                final backProblem =
+                                    LicenseOcr.backProblem(backText);
+                                final backExpiry =
+                                    LicenseOcr.expiryDate(backText);
+                                if (backExpiry != null) {
+                                  setState(() {
+                                    _licenseExpiryController.text = backExpiry;
+                                  });
+                                  FFAppState().licenseExpiryDate = backExpiry;
+                                  FFAppState().update(() {});
+                                }
+                                if (backProblem != null) {
+                                  _showSnackBar(
+                                      'Back photo saved. $backProblem',
+                                      isError: true);
+                                } else if (backExpiry == null) {
+                                  _showSnackBar(
+                                      'Back photo saved. The expiry date could not be read; make sure the validity text is clear and in focus.',
+                                      isError: true);
+                                } else {
+                                  _showSnackBar(FFLocalizations.of(context)
+                                      .getText('doc0004'));
+                                }
+                              } catch (error) {
+                                debugPrint(
+                                    'DL back-side expiry OCR failed: $error');
+                                _showSnackBar(
+                                    'Back photo saved, but the expiry date could not be read. Please try a clearer photo.',
+                                    isError: true);
+                              } finally {
+                                if (mounted) {
+                                  setState(() => _isProcessingBackOCR = false);
+                                }
+                              }
                             }
                           }
                         },
@@ -911,13 +1124,8 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _licenseNumberController,
-                              textCapitalization: TextCapitalization.characters,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.allow(
-                                    RegExp(r'[A-Za-z0-9\-]')),
-                                LengthLimitingTextInputFormatter(24),
-                                _LicenseInputFormatter(),
-                              ],
+                              readOnly: true,
+                              showCursor: false,
                               decoration: InputDecoration(
                                 hintText: FFLocalizations.of(context)
                                     .getText('dl0008'),
@@ -953,18 +1161,6 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                                 ),
                               ),
                               validator: _validateLicenseNumber,
-                              onChanged: (value) {
-                                setState(() {
-                                  _isLicenseNumberValid =
-                                      _validateLicenseNumber(value) == null;
-                                });
-                                if (_isLicenseNumberValid) {
-                                  FFAppState().licenseNumber =
-                                      InputValidators.normalizeDrivingLicense(
-                                          value);
-                                  FFAppState().update(() {});
-                                }
-                              },
                             ),
                             const SizedBox(height: 8),
                             Row(
@@ -1003,24 +1199,8 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                             TextFormField(
                               controller: _licenseExpiryController,
                               readOnly: true,
-                              onTap: () async {
-                                final now = DateTime.now();
-                                final picked = await showDatePickerForField(
-                                  context,
-                                  currentValue: _licenseExpiryController.text,
-                                  firstDate: now,
-                                  lastDate: DateTime(now.year + 20, 12, 31),
-                                );
-                                if (picked != null) {
-                                  _licenseExpiryController.text = picked;
-                                  FFAppState().licenseExpiryDate = picked;
-                                  FFAppState().update(() {});
-                                  setState(() {});
-                                }
-                              },
                               decoration: InputDecoration(
-                                hintText: FFLocalizations.of(context)
-                                    .getText('dl0012'),
+                                hintText: 'Detected from driving license image',
                                 hintStyle: TextStyle(color: Colors.grey[400]),
                                 prefixIcon: const Icon(Icons.calendar_today,
                                     color: AppColors.registrationOrange),
@@ -1101,6 +1281,10 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                             _buildGuideline(
                                 FFLocalizations.of(context).getText('dl0014')),
                             _buildGuideline(FFLocalizations.of(context)
+                                .getText('guide0005')),
+                            _buildGuideline(FFLocalizations.of(context)
+                                .getText('guide0006')),
+                            _buildGuideline(FFLocalizations.of(context)
                                 .getText('guide0003')),
                             _buildGuideline(
                                 FFLocalizations.of(context).getText('dl0015')),
@@ -1156,10 +1340,10 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
                                 }
                                 final expiryErr = _licenseExpiryController.text
                                         .trim()
-                                        .isNotEmpty
-                                    ? InputValidators.licenseExpiryError(
-                                        _licenseExpiryController.text.trim())
-                                    : null;
+                                        .isEmpty
+                                    ? 'Could not detect expiry date. Upload a clear driving license image.'
+                                    : InputValidators.licenseExpiryError(
+                                        _licenseExpiryController.text.trim());
                                 if (expiryErr != null) {
                                   _showSnackBar(expiryErr, isError: true);
                                   return;
@@ -1288,20 +1472,6 @@ class _DrivingDlWidgetState extends State<DrivingDlWidget>
   }
 }
 
-// License Input Formatter (same as before)
-class _LicenseInputFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(
-      TextEditingValue oldValue, TextEditingValue newValue) {
-    final upper = newValue.text.toUpperCase();
-    if (upper == newValue.text) return newValue;
-    return TextEditingValue(
-      text: upper,
-      selection: newValue.selection,
-    );
-  }
-}
-
 // Verified Stamp Painter (same as before)
 class VerifiedStampPainter extends CustomPainter {
   @override
@@ -1379,4 +1549,20 @@ class VerifiedStampPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+Uint8List? _decodeDlPhoto(Uint8List bytes) {
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) return null;
+  var upright = img.bakeOrientation(decoded);
+  const maxDimension = 2000;
+  if (upright.width > maxDimension || upright.height > maxDimension) {
+    upright = img.copyResize(
+      upright,
+      width: upright.width >= upright.height ? maxDimension : null,
+      height: upright.height > upright.width ? maxDimension : null,
+      interpolation: img.Interpolation.linear,
+    );
+  }
+  return img.encodeJpg(upright, quality: 92);
 }

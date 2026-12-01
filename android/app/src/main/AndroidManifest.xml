@@ -28,6 +28,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:screenOrientation="portrait"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -80,6 +81,7 @@
         <activity
             android:name=".OngoingRideActivity"
             android:theme="@style/Theme.AppCompat.Light.NoActionBar"
+            android:screenOrientation="portrait"
             android:launchMode="singleTask"
             android:exported="false"
             android:supportsPictureInPicture="true"
@@ -91,9 +93,8 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <!-- Keep a build-time fallback so Maps still initializes when local.properties
-             is missing from a developer machine. -->
-        <meta-data android:name="com.google.android.geo.API_KEY" android:value="AIzaSyDOi0Vw0vItsg45hIDHV3oAu8RB-zcra2Y" tools:replace="android:value"/>
+        <!-- The key is injected from android/local.properties by app/build.gradle. -->
+        <meta-data android:name="com.google.android.geo.API_KEY" android:value="${MAPS_API_KEY}" tools:replace="android:value"/>
 
     </application>
 

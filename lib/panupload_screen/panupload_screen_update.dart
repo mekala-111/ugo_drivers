@@ -1,3 +1,5 @@
+import '/services/document_image_preview.dart';
+import '/services/pan_ocr.dart';
 import '/constants/app_colors.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -75,7 +77,6 @@ class _PanuploadScreenUpdateWidgetState
         'PAN Image (bytes): ${FFAppState().panImage?.bytes?.length ?? 0}');
     debugPrint('PAN Image URL: ${FFAppState().panImageUrl}');
     debugPrint('PAN Base64: ${FFAppState().panBase64.length} chars');
-    debugPrint('PAN Number: ${FFAppState().panNumber}');
     debugPrint('═══════════════════════════════════════\n');
   }
 
@@ -120,7 +121,6 @@ class _PanuploadScreenUpdateWidgetState
         _panController.text = FFAppState().panNumber.toUpperCase();
         _isPanNumberValid = _validatePan(_panController.text) == null;
       });
-      debugPrint('✅ PAN number loaded: ${FFAppState().panNumber}');
     }
   }
 
@@ -259,7 +259,10 @@ class _PanuploadScreenUpdateWidgetState
           ),
           const SizedBox(height: 16),
           GestureDetector(
-            onTap: onTap,
+            onTap: hasImage
+                ? () => DocumentImagePreview.show(context,
+                    bytes: image?.bytes, url: imageUrl)
+                : onTap,
             child: Container(
               width: double.infinity,
               height: 200.0,
@@ -371,15 +374,20 @@ class _PanuploadScreenUpdateWidgetState
                   ),
 
                   // VERIFIED STAMP WATERMARK
-                  if (hasImage && isValid)
-                    Center(
-                      child: CustomPaint(
-                        size: const Size(120, 120),
-                        painter: VerifiedStampPainter(),
+                  if (hasImage)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: TextButton.icon(
+                        onPressed: onTap,
+                        icon: const Icon(Icons.edit, size: 16),
+                        label: const Text('Replace'),
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                        ),
                       ),
                     ),
-
-                  // Remove button
                   if (hasImage)
                     Positioned(
                       top: 8,
@@ -613,6 +621,8 @@ class _PanuploadScreenUpdateWidgetState
                                     _panImage!;
                                 _panImageUrl = null;
                                 _isPanValid = true;
+                                _panController.clear();
+                                _isPanNumberValid = false;
                               });
 
                               // Save to FFAppState (bytes + Base64)
@@ -627,13 +637,29 @@ class _PanuploadScreenUpdateWidgetState
                                     '✅ PAN image saved as Base64 (${base64Image.length} chars)');
                               }
 
+                              FFAppState().panNumber = '';
+                              FFAppState().update(() {});
+
+                              final panNumber = _panImage?.bytes == null
+                                  ? null
+                                  : await PanOcr.readNumber(_panImage!.bytes!);
+                              if (!mounted) return;
+                              setState(() {
+                                _panController.text = panNumber ?? '';
+                                _isPanNumberValid = panNumber != null;
+                              });
+                              FFAppState().panNumber = panNumber ?? '';
                               FFAppState().update(() {});
 
                               debugPrint('✅ PAN image saved to FFAppState');
                               debugPrint(
                                   '   Bytes: ${_panImage?.bytes?.length}');
 
-                              _showSnackBar('PAN card uploaded!');
+                              _showSnackBar(
+                                  panNumber == null
+                                      ? 'PAN photo saved, but the number could not be read. Retake the front photo with the number clear and in focus.'
+                                      : 'PAN card uploaded!',
+                                  isError: panNumber == null);
                             }
                           }
                         },
@@ -650,6 +676,9 @@ class _PanuploadScreenUpdateWidgetState
                           FFAppState().panImage = null;
                           FFAppState().panImageUrl = '';
                           FFAppState().panBase64 = '';
+                          FFAppState().panNumber = '';
+                          _panController.clear();
+                          _isPanNumberValid = false;
                           FFAppState().update(() {});
 
                           debugPrint('❌ PAN image removed from FFAppState');
@@ -736,6 +765,7 @@ class _PanuploadScreenUpdateWidgetState
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _panController,
+                              readOnly: true,
                               textCapitalization: TextCapitalization.characters,
                               inputFormatters: [
                                 FilteringTextInputFormatter.allow(
@@ -794,8 +824,6 @@ class _PanuploadScreenUpdateWidgetState
                                   FFAppState().panNumber =
                                       value.trim().toUpperCase();
                                   FFAppState().update(() {});
-                                  debugPrint(
-                                      '💾 PAN saved: ${FFAppState().panNumber}');
                                 }
                               },
                             ),
@@ -808,7 +836,7 @@ class _PanuploadScreenUpdateWidgetState
                                 Expanded(
                                   child: Text(
                                     _panController.text.isEmpty
-                                        ? 'Enter 10-character PAN number'
+                                        ? 'Upload PAN photo to read number'
                                         : 'PAN number verified ✓',
                                     style: TextStyle(
                                       fontSize: 12,
@@ -888,6 +916,8 @@ class _PanuploadScreenUpdateWidgetState
                             FFAppState().panImage = _panImage;
                             FFAppState().panNumber =
                                 _panController.text.trim().toUpperCase();
+                            FFAppState()
+                                .setDocumentPendingUpload('panImage', true);
 
                             // Save Base64 for persistence
                             if (_panImage?.bytes != null) {
@@ -909,7 +939,6 @@ class _PanuploadScreenUpdateWidgetState
                             debugPrint('   URL: ${_panImageUrl ?? "None"}');
                             debugPrint(
                                 '   Base64: ${FFAppState().panBase64.length} chars');
-                            debugPrint('   Number: ${FFAppState().panNumber}');
 
                             _showSnackBar('PAN verification completed!');
 

@@ -55,7 +55,7 @@ class Config {
 
     // Fallback: dart-define (for development without Firebase)
     const primary = String.fromEnvironment('GOOGLE_MAPS_API_KEY',
-        defaultValue: 'AIzaSyDOi0Vw0vItsg45hIDHV3oAu8RB-zcra2Y');
+        defaultValue: 'AIzaSyBOpZKjUxhtsOXqqbTdExfFVqoEK7m7FVQ');
     if (primary.isNotEmpty) return primary;
     return const String.fromEnvironment('MAPS_API_KEY', defaultValue: '');
   }
@@ -71,14 +71,14 @@ class Config {
 
     // Fallback to dart-define (for development)
     const primary = String.fromEnvironment('GOOGLE_MAPS_API_KEY',
-        defaultValue: 'AIzaSyDOi0Vw0vItsg45hIDHV3oAu8RB-zcra2Y');
+        defaultValue: 'AIzaSyBOpZKjUxhtsOXqqbTdExfFVqoEK7m7FVQ');
     if (primary.isNotEmpty) return primary;
     return const String.fromEnvironment('MAPS_API_KEY', defaultValue: '');
   }
 
   static String get googleMapsApiKeySync {
     const primary = String.fromEnvironment('GOOGLE_MAPS_API_KEY',
-        defaultValue: 'AIzaSyDOi0Vw0vItsg45hIDHV3oAu8RB-zcra2Y');
+        defaultValue: 'AIzaSyBOpZKjUxhtsOXqqbTdExfFVqoEK7m7FVQ');
     if (primary.isNotEmpty) return primary;
     return const String.fromEnvironment('MAPS_API_KEY', defaultValue: '');
   }

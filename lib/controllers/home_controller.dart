@@ -12,13 +12,12 @@ import 'package:ugo_driver/repositories/driver_repository.dart';
 import 'package:ugo_driver/models/driver_dashboard_summary.dart';
 import 'package:ugo_driver/backend/api_requests/api_calls.dart'
     show
-    DriverIdfetchCall,
-    DriverAppDashboardCall,
-    DriverLocationHeartbeatCall,
-    GetAllDriversCall,
-    NotificationHistoryCall,
-    AddMoneyToWalletCall,
-    GetWalletCall;
+        DriverIdfetchCall,
+        DriverAppDashboardCall,
+        GetAllDriversCall,
+        NotificationHistoryCall,
+        AddMoneyToWalletCall,
+        GetWalletCall;
 
 import '../flutter_flow/flutter_flow_util.dart';
 
@@ -34,6 +33,7 @@ const int _distanceFilterOnRide = 15;
 const Duration _heartbeatInterval = Duration(seconds: 25);
 const double _notifyDistanceThreshold = 100.0;
 const Duration _notifyTimeThreshold = Duration(seconds: 2);
+const Duration _locationHeartbeatInterval = Duration(minutes: 5);
 
 /// Ride phases where the driver must not go offline (normalized: upper, no underscores).
 const _kRideStatusesBlockingOffline = <String>{
@@ -73,7 +73,7 @@ class HomeController extends ChangeNotifier {
   }
 
   final Future<void> Function(String status, String? rejectionReason)
-  onShowKycDialog;
+      onShowKycDialog;
 
   /// When API says required documents are missing — route user to upload flow.
   final Future<void> Function() onDocumentsIncompleteNavigate;
@@ -91,6 +91,8 @@ class HomeController extends ChangeNotifier {
   Position? _lastNotifyPosition;
   bool _isTrackingLocation = false;
   Timer? _availableDriversTimer;
+  Timer? _locationHeartbeatTimer;
+  bool _locationHeartbeatRunning = false;
   bool _driverSocketStarted = false;
   bool _disposed = false;
   int _currentDistanceFilter = _distanceFilterIdle;
@@ -173,25 +175,31 @@ class HomeController extends ChangeNotifier {
 
   bool get isVerificationApproved =>
       _normalizedVerificationStatus == 'approved' ||
-          _normalizedVerificationStatus == 'verified';
+      _normalizedVerificationStatus == 'verified';
 
   bool get isVerificationRejected =>
       _normalizedVerificationStatus == 'rejected' ||
-          _normalizedVerificationStatus == 'declined';
+      _normalizedVerificationStatus == 'declined';
 
   bool get isVerificationPending =>
       _normalizedVerificationStatus == 'pending' ||
-          _normalizedVerificationStatus == 'awaiting_kyc' || // ✅ Strict check for your payload
-          _normalizedVerificationStatus == 'in_review' ||
-          _normalizedVerificationStatus == 'under_review' ||
-          _normalizedVerificationStatus == 'pending_verification' ||
-          _normalizedVerificationStatus == 'submitted';
+      _normalizedVerificationStatus ==
+          'awaiting_kyc' || // ✅ Strict check for your payload
+      _normalizedVerificationStatus == 'in_review' ||
+      _normalizedVerificationStatus == 'under_review' ||
+      _normalizedVerificationStatus == 'pending_verification' ||
+      _normalizedVerificationStatus == 'submitted';
 
   /// Set when API includes `data.kyc_doc_status` (signup-with-vehicle / driver fetch).
   bool _kycDocStatusFromApi = false;
   bool get kycDocStatusFromApi => _kycDocStatusFromApi;
   bool _allDocumentsUploaded = true;
   bool get allDocumentsUploaded => _allDocumentsUploaded;
+  bool _hasAnyDocumentsUploaded = false;
+  bool get hasAnyDocumentsUploaded => _hasAnyDocumentsUploaded;
+  List<String> _missingRequiredDocuments = [];
+  List<String> get missingRequiredDocuments =>
+      List.unmodifiable(_missingRequiredDocuments);
 
   /// Strict Sequential Check for Going Online
   bool get canGoOnline {
@@ -213,7 +221,7 @@ class HomeController extends ChangeNotifier {
 
   Future<void> promptKycStatusDialog() async {
     final status =
-    verificationStatus.trim().isEmpty ? 'pending' : verificationStatus;
+        verificationStatus.trim().isEmpty ? 'pending' : verificationStatus;
     final reason = verificationRejectionReason.trim().isEmpty
         ? null
         : verificationRejectionReason;
@@ -333,7 +341,7 @@ class HomeController extends ChangeNotifier {
       // Update displayed driver name only when we have enough data.
       if (hasFirst || hasLast) {
         final fullName = '${hasFirst ? fetchedFirstName.trim() : ''} '
-            '${hasLast ? fetchedLastName.trim() : ''}'
+                '${hasLast ? fetchedLastName.trim() : ''}'
             .trim();
         if (fullName.isNotEmpty) driverName = fullName;
 
@@ -352,7 +360,7 @@ class HomeController extends ChangeNotifier {
 
       if (img != null && img.isNotEmpty) {
         profileImageUrl =
-        img.startsWith('http') ? img : '${Config.baseUrl}/$img';
+            img.startsWith('http') ? img : '${Config.baseUrl}/$img';
         // Pre-cache or validate URL if needed, but the main.dart change
         // already prevents the 404 from being a "Fatal Crash".
         if (kDebugMode) {
@@ -371,13 +379,13 @@ class HomeController extends ChangeNotifier {
     String? parsedCityName;
     if (body != null) {
       final preferredCityIdRaw =
-      getJsonField(body, r'''$.data.preferred_city_id''');
+          getJsonField(body, r'''$.data.preferred_city_id''');
       if (preferredCityIdRaw != null) {
         parsedCityId = int.tryParse(preferredCityIdRaw.toString());
       }
       if (parsedCityId == null || parsedCityId <= 0) {
         final preferredCityObj =
-        getJsonField(body, r'''$.data.preferred_city''');
+            getJsonField(body, r'''$.data.preferred_city''');
         if (preferredCityObj != null && preferredCityObj is Map) {
           final id = preferredCityObj['id'];
           if (id != null) parsedCityId = int.tryParse(id.toString());
@@ -455,7 +463,7 @@ class HomeController extends ChangeNotifier {
       _availableDriversTimer?.cancel();
       _availableDriversTimer = Timer.periodic(
         const Duration(seconds: 45),
-            (_) => _fetchAvailableDrivers(),
+        (_) => _fetchAvailableDrivers(),
       );
     }
     if (_driverSocketStarted && !_disposed) {
@@ -502,6 +510,13 @@ class HomeController extends ChangeNotifier {
       isOnline = false;
       _notify();
       if (!silent) {
+        final missing = _missingRequiredDocuments;
+        onShowSnackBar(
+          missing.isEmpty
+              ? 'Required documents are missing. Please upload them to go online.'
+              : 'Missing required documents: ${missing.join(', ')}. Please upload them to go online.',
+          isError: true,
+        );
         await onDocumentsIncompleteNavigate();
       }
       return;
@@ -534,7 +549,8 @@ class HomeController extends ChangeNotifier {
     // First time going online (or first time this session): show "Give all permissions"
     // (Battery + Background Location screen). This covers the location disclosure too,
     // so we mark _hasShownLocationDisclosureThisSession to skip the separate one below.
-    if (!FFAppState().hasSeenGoOnlinePermissions || !_hasShownGoOnlinePermissionsThisSession) {
+    if (!FFAppState().hasSeenGoOnlinePermissions ||
+        !_hasShownGoOnlinePermissionsThisSession) {
       if (!FFAppState().hasSeenGoOnlinePermissions) {
         if (silent) {
           isOnline = false;
@@ -596,20 +612,49 @@ class HomeController extends ChangeNotifier {
     try {
       position = await Geolocator.getCurrentPosition(
         locationSettings:
-        const LocationSettings(accuracy: LocationAccuracy.high),
+            const LocationSettings(accuracy: LocationAccuracy.high),
       );
     } catch (e) {
       if (kDebugMode) debugPrint('Geolocator error: $e');
     }
 
-    await DriverRepository.instance.updateDriver(
+    if (position == null) {
+      isOnline = false;
+      FFAppState().isonline = false;
+      if (!silent) {
+        onShowSnackBar(
+          'Could not get your current location. Check location access and try again.',
+          isError: true,
+        );
+      }
+      _notify();
+      return;
+    }
+
+    final locationSync = await DriverRepository.instance.updateDriver(
       id: FFAppState().driverid,
       token: FFAppState().accessToken,
       isonline: null,
-      latitude: position?.latitude,
-      longitude: position?.longitude,
+      latitude: position.latitude,
+      longitude: position.longitude,
       fcmToken: FFAppState().fcmToken.isNotEmpty ? FFAppState().fcmToken : null,
     );
+    if (!locationSync.succeeded) {
+      isOnline = false;
+      FFAppState().isonline = false;
+      final message =
+          getJsonField(locationSync.jsonBody ?? {}, r'$.message')?.toString();
+      if (!silent) {
+        onShowSnackBar(
+          message != null && message.isNotEmpty
+              ? 'Could not sync your location: $message'
+              : 'Could not sync your location. Check your connection and try again.',
+          isError: true,
+        );
+      }
+      _notify();
+      return;
+    }
 
     final res = await DriverRepository.instance.setOnlineStatus(
       token: FFAppState().accessToken,
@@ -626,7 +671,7 @@ class HomeController extends ChangeNotifier {
       _availableDriversTimer?.cancel();
       _availableDriversTimer = Timer.periodic(
         const Duration(seconds: 45),
-            (_) => _fetchAvailableDrivers(),
+        (_) => _fetchAvailableDrivers(),
       );
       _emitWatchEntity();
       if (!silent) onShowSnackBar('drv_you_online', isError: false);
@@ -683,6 +728,13 @@ class HomeController extends ChangeNotifier {
     if (intendedValue && !canGoOnline) {
       // Rule 1: "all_uploaded": false -> Ask driver for KYC documentation
       if (_kycDocStatusFromApi && !_allDocumentsUploaded) {
+        final missing = _missingRequiredDocuments;
+        onShowSnackBar(
+          missing.isEmpty
+              ? 'Required documents are missing. Please upload them to go online.'
+              : 'Missing required documents: ${missing.join(', ')}. Please upload them to go online.',
+          isError: true,
+        );
         await onDocumentsIncompleteNavigate(); // Routes to Document Upload UI
         return;
       }
@@ -707,7 +759,8 @@ class HomeController extends ChangeNotifier {
 
       // Rule 3: Approved but "is_active": false -> Driver is inactive
       if (!_accountActive) {
-        onShowSnackBar('Your account is inactive. Please contact support.', isError: true);
+        onShowSnackBar('Your account is inactive. Please contact support.',
+            isError: true);
         return;
       }
 
@@ -837,10 +890,11 @@ class HomeController extends ChangeNotifier {
     try {
       final initialPosition = await Geolocator.getCurrentPosition(
         locationSettings:
-        const LocationSettings(accuracy: LocationAccuracy.high),
+            const LocationSettings(accuracy: LocationAccuracy.high),
       );
-      _lastSavedPosition = initialPosition;
-      await _updateLocationToServer(initialPosition);
+      if (await _updateLocationToServer(initialPosition)) {
+        _lastSavedPosition = initialPosition;
+      }
       if (_disposed) return;
       currentUserLocation =
           LatLng(initialPosition.latitude, initialPosition.longitude);
@@ -853,69 +907,7 @@ class HomeController extends ChangeNotifier {
     _locationSub = Geolocator.getPositionStream(
       locationSettings: _buildLocationSettings(_currentDistanceFilter),
     ).listen(_handleLocationUpdate);
-    _startHeartbeatTimer();
-  }
-
-  /// Platform location settings. Android runs the stream in geolocator's foreground
-  /// service (ongoing notification + wake lock) so updates keep flowing with the screen
-  /// locked; iOS keeps background updates on (needs UIBackgroundModes=location).
-  LocationSettings _buildLocationSettings(int distanceFilter) {
-    if (Platform.isAndroid) {
-      return AndroidSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: distanceFilter,
-        intervalDuration: const Duration(seconds: 15),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'UGO TAXI Driver Online',
-          notificationText: 'Sharing live location for nearby ride requests',
-          enableWakeLock: true,
-          setOngoing: true,
-        ),
-      );
-    }
-    if (Platform.isIOS) {
-      return AppleSettings(
-        accuracy: LocationAccuracy.high,
-        activityType: ActivityType.automotiveNavigation,
-        distanceFilter: distanceFilter,
-        pauseLocationUpdatesAutomatically: false,
-        allowBackgroundLocationUpdates: true,
-        showBackgroundLocationIndicator: true,
-      );
-    }
-    return LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: distanceFilter,
-    );
-  }
-
-  void _startHeartbeatTimer() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(_heartbeatInterval, (_) {
-      unawaited(_sendHeartbeatTick());
-    });
-  }
-
-  void _stopHeartbeatTimer() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
-  }
-
-  /// Resend the latest position while online even if the driver hasn't moved.
-  Future<void> _sendHeartbeatTick() async {
-    if (_disposed || !isOnline || !_isTrackingLocation) return;
-    final last = _lastServerSendAt;
-    // Moving: the stream already sent recently.
-    if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 20)) {
-      return;
-    }
-    Position? position = _latestPosition;
-    try {
-      position ??= await Geolocator.getLastKnownPosition();
-    } catch (_) {}
-    if (position == null || _disposed || !isOnline) return;
-    await _updateLocationToServer(position);
+    _startLocationHeartbeat();
   }
 
   void _adjustLocationFilter(String status) {
@@ -942,8 +934,9 @@ class HomeController extends ChangeNotifier {
     _latestPosition = newPosition;
 
     if (_lastSavedPosition == null) {
-      _lastSavedPosition = newPosition;
-      await _updateLocationToServer(newPosition);
+      if (await _updateLocationToServer(newPosition)) {
+        _lastSavedPosition = newPosition;
+      }
       if (_disposed) return;
       currentUserLocation = LatLng(newPosition.latitude, newPosition.longitude);
       driverHeading = newPosition.heading;
@@ -960,12 +953,10 @@ class HomeController extends ChangeNotifier {
       newPosition.longitude,
     );
 
-    final sendThreshold = hasActiveRide
-        ? _locationUpdateThresholdOnRide
-        : _locationUpdateThresholdIdle;
-    if (distanceInMeters >= sendThreshold) {
-      await _updateLocationToServer(newPosition);
-      _lastSavedPosition = newPosition;
+    if (distanceInMeters >= _locationUpdateThreshold) {
+      if (await _updateLocationToServer(newPosition)) {
+        _lastSavedPosition = newPosition;
+      }
     }
 
     if (_disposed) return;
@@ -979,11 +970,11 @@ class HomeController extends ChangeNotifier {
           _lastNotifyPosition == null ||
           DateTime.now().difference(_lastNotifyTime!) >= _notifyTimeThreshold ||
           Geolocator.distanceBetween(
-            _lastNotifyPosition!.latitude,
-            _lastNotifyPosition!.longitude,
-            newPosition.latitude,
-            newPosition.longitude,
-          ) >=
+                _lastNotifyPosition!.latitude,
+                _lastNotifyPosition!.longitude,
+                newPosition.latitude,
+                newPosition.longitude,
+              ) >=
               _notifyDistanceThreshold;
       if (shouldNotify) {
         _lastNotifyTime = DateTime.now();
@@ -993,92 +984,56 @@ class HomeController extends ChangeNotifier {
     }
   }
 
-  Future<void> _updateLocationToServer(Position position) async {
-    // Live rider map first and independent of REST: a slow / failing request on
-    // flaky 4G no longer stalls tracking during a trip.
-    _emitSocketLiveLocation(position);
-
-    if (_sendingLocation) return; // previous request still in flight; next fix/tick resends
-    _sendingLocation = true;
-    _lastServerSendAt = DateTime.now();
+  Future<bool> _updateLocationToServer(Position position) async {
     try {
-      if (!_heartbeatEndpointUnavailable) {
-        final res = await DriverRepository.instance.sendLocationHeartbeat(
-          token: FFAppState().accessToken,
-          latitude: position.latitude,
-          longitude: position.longitude,
-          heading: position.heading,
-          speed: position.speed,
-          accuracy: position.accuracy,
-        );
-        if (_disposed) return;
-        if (res.statusCode == 404) {
-          // Backend without the heartbeat route: use the legacy endpoint from now on.
-          _heartbeatEndpointUnavailable = true;
-        } else {
-          if (res.succeeded &&
-              DriverLocationHeartbeatCall.isOnline(res.jsonBody) == false) {
-            _applyServerOffline(reason: 'heartbeat');
-          }
-          return;
-        }
-      }
-      await DriverRepository.instance.updateDriver(
+      final response = await DriverRepository.instance.updateDriver(
         id: FFAppState().driverid,
         token: FFAppState().accessToken,
         isonline: true,
         latitude: position.latitude,
         longitude: position.longitude,
       );
+      if (!response.succeeded) {
+        if (kDebugMode) {
+          debugPrint('Location sync failed with HTTP ${response.statusCode}');
+        }
+        return false;
+      }
+      _emitSocketLiveLocation(position);
+      return true;
     } catch (e) {
       if (kDebugMode) debugPrint('Error updating location: $e');
-    } finally {
-      _sendingLocation = false;
+      return false;
     }
   }
 
-  /// The server says this captain is offline (stale-location sweep, or a heartbeat
-  /// reply with is_online=false). Mirror it locally without any KYC routing.
-  void _applyServerOffline({required String reason}) {
-    if (_disposed || !isOnline) return;
-    // On a trip the server never takes a captain offline; ignore a stale signal.
-    if (isActiveRideBlockingOffline) return;
-    // Reply to a request sent just before going online.
-    final wentOnline = _lastWentOnlineAt;
-    if (wentOnline != null &&
-        DateTime.now().difference(wentOnline) < const Duration(seconds: 15)) {
-      return;
-    }
-    if (kDebugMode) debugPrint('📴 Server set driver offline ($reason)');
-    isOnline = false;
-    FFAppState().isonline = false;
-    _stopLocationTracking();
-    onShowSnackBar(
-      'You were set offline because your location stopped updating. Go online again to get rides.',
-      isError: true,
-    );
-    _notify();
-  }
-
-  /// Socket reconnected after a drop (network back): events sent meanwhile are lost,
-  /// so re-sync profile / online state, the active ride, and push a fresh location.
-  Future<void> _onSocketReconnected() async {
-    if (_disposed) return;
-    final now = DateTime.now();
-    final last = _lastReconnectSyncAt;
-    if (last != null && now.difference(last) < const Duration(seconds: 10)) return;
-    _lastReconnectSyncAt = now;
-    if (kDebugMode) debugPrint('🔌 Socket reconnected → refreshing driver state');
-    try {
-      await _fetchDriverProfile();
-      if (_disposed) return;
-      final activeRideId = FFAppState().activeRideId;
-      if (activeRideId > 0) onFetchRideById(activeRideId);
-      final p = _latestPosition;
-      if (isOnline && p != null) await _updateLocationToServer(p);
-    } catch (e) {
-      if (kDebugMode) debugPrint('Reconnect sync error: $e');
-    }
+  void _startLocationHeartbeat() {
+    _locationHeartbeatTimer?.cancel();
+    _locationHeartbeatTimer = Timer.periodic(_locationHeartbeatInterval, (_) {
+      if (_disposed ||
+          !_isTrackingLocation ||
+          !isOnline ||
+          _locationHeartbeatRunning) {
+        return;
+      }
+      _locationHeartbeatRunning = true;
+      () async {
+        try {
+          final position = await Geolocator.getCurrentPosition(
+            locationSettings:
+                const LocationSettings(accuracy: LocationAccuracy.high),
+          ).timeout(const Duration(seconds: 20));
+          if (_disposed || !_isTrackingLocation || !isOnline) return;
+          if (await _updateLocationToServer(position)) {
+            _lastSavedPosition = position;
+          }
+        } catch (e) {
+          if (kDebugMode) debugPrint('Location heartbeat failed: $e');
+        } finally {
+          _locationHeartbeatRunning = false;
+        }
+      }();
+    });
   }
 
   /// Re-subscribe driver room on the socket using **current** JWT + driver id.
@@ -1131,7 +1086,7 @@ class HomeController extends ChangeNotifier {
     if (id != FFAppState().activeRideId) return;
     final sidRaw = m['sender_id'] ?? m['senderId'];
     final senderId =
-    sidRaw is int ? sidRaw : int.tryParse(sidRaw?.toString() ?? '') ?? 0;
+        sidRaw is int ? sidRaw : int.tryParse(sidRaw?.toString() ?? '') ?? 0;
     if (senderId == FFAppState().driverid) return;
     final st =
         (m['sender_type'] ?? m['senderType'])?.toString().toLowerCase() ?? '';
@@ -1177,6 +1132,9 @@ class HomeController extends ChangeNotifier {
   }
 
   void _stopLocationTracking() {
+    _locationHeartbeatTimer?.cancel();
+    _locationHeartbeatTimer = null;
+    _locationHeartbeatRunning = false;
     _locationSub?.cancel();
     _locationSub = null;
     _stopHeartbeatTimer();
@@ -1191,6 +1149,71 @@ class HomeController extends ChangeNotifier {
   void setUserLocation(LatLng? loc) {
     currentUserLocation = loc;
     _notify();
+  }
+
+  /// Gets a fresh device fix for the map recenter action. Tracking normally
+  /// keeps this value current, but it can be null after startup or a GPS pause.
+  Future<LatLng?> refreshCurrentLocationForMap() async {
+    if (_disposed) return null;
+
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        onShowSnackBar(
+          'Turn on Location in your phone settings, then try again.',
+          isError: true,
+        );
+        return null;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        if (!_hasShownLocationDisclosureThisSession) {
+          _hasShownLocationDisclosureThisSession = true;
+          final agreed = await onShowLocationDisclosure();
+          if (!agreed || _disposed) return null;
+        }
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        await onShowPermissionDialog();
+        return null;
+      }
+      if (permission == LocationPermission.denied) {
+        onShowSnackBar(
+          'Allow location access to use your current location.',
+          isError: true,
+        );
+        return null;
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      ).timeout(const Duration(seconds: 15));
+      if (_disposed) return null;
+
+      final location = LatLng(position.latitude, position.longitude);
+      currentUserLocation = location;
+      driverHeading = position.heading;
+      _notify();
+
+      // Keep the backend's online-driver marker fresh when the user recenters.
+      if (isOnline) {
+        unawaited(_updateLocationToServer(position).then<void>((_) {}));
+      }
+      return location;
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Current-location button could not get a GPS fix: $e');
+      }
+      onShowSnackBar(
+        'Could not get your current location. Check GPS and try again.',
+        isError: true,
+      );
+      return null;
+    }
   }
 
   // ── Socket (singleton service: reconnect + token refresh safe) ─────────────
@@ -1254,7 +1277,7 @@ class HomeController extends ChangeNotifier {
       if (_disposed) return;
       if (response.succeeded) {
         final incentivesArray =
-        getJsonField(response.jsonBody, r'''$.data''', true);
+            getJsonField(response.jsonBody, r'''$.data''', true);
 
         if (incentivesArray != null && incentivesArray is List) {
           // 🎯 Filter to show ONLY currently running incentives
@@ -1337,7 +1360,7 @@ class HomeController extends ChangeNotifier {
               targetRides: item['target_rides'] ?? 0,
               completedRides: item['completed_rides'] ?? 0,
               rewardAmount:
-              double.tryParse(item['reward_amount'] ?? '0') ?? 0.0,
+                  double.tryParse(item['reward_amount'] ?? '0') ?? 0.0,
               isLocked: false,
               description: inc?['name'],
               startTime: inc?['start_time']?.toString(),
@@ -1457,12 +1480,12 @@ class HomeController extends ChangeNotifier {
       isLoadingCaptainDashboard = true;
       _notify();
       final res =
-      await DriverRepository.instance.fetchAppDashboard(token: token);
+          await DriverRepository.instance.fetchAppDashboard(token: token);
       if (_disposed) return;
       if (res.succeeded) {
         final d = DriverAppDashboardCall.data(res.jsonBody);
         captainDashboardSummary =
-        d != null ? DriverDashboardSummary.fromJson(d) : null;
+            d != null ? DriverDashboardSummary.fromJson(d) : null;
       } else {
         captainDashboardSummary = null;
       }
@@ -1514,7 +1537,35 @@ class HomeController extends ChangeNotifier {
       final doc = source['kyc_doc_status'];
       if (doc is Map && doc.containsKey('all_uploaded')) {
         _kycDocStatusFromApi = true;
-        _allDocumentsUploaded = doc['all_uploaded'] == true;
+        final rawDocuments = doc['documents'];
+        if (rawDocuments is Map) {
+          _hasAnyDocumentsUploaded =
+              rawDocuments.values.any((value) => value == true);
+          const labels = <String, String>{
+            'profile_image': 'Profile photo',
+            'license_front': 'Driving licence front',
+            'license_back': 'Driving licence back',
+            'license_number': 'Driving licence number',
+            'aadhaar_front': 'Aadhaar front',
+            'pan_image': 'PAN card',
+            'vehicle_image': 'Vehicle photo',
+            'rc_front': 'Vehicle RC front',
+            'rc_back': 'Vehicle RC back',
+          };
+          // Aadhaar backside is an optional field retained by older API
+          // versions for compatibility; only these documents are required.
+          _missingRequiredDocuments = labels.entries
+              .where((entry) => rawDocuments[entry.key] != true)
+              .map((entry) => entry.value)
+              .toList(growable: false);
+          _allDocumentsUploaded =
+              doc['all_uploaded'] == true || _missingRequiredDocuments.isEmpty;
+        } else {
+          _allDocumentsUploaded = doc['all_uploaded'] == true;
+        }
+      } else if (doc is Map && doc['documents'] is Map) {
+        _hasAnyDocumentsUploaded =
+            (doc['documents'] as Map).values.any((value) => value == true);
       }
     }
 
@@ -1545,10 +1596,10 @@ class HomeController extends ChangeNotifier {
         source.containsKey('reason');
     final dynamicReason = hasExplicitReason
         ? (source['kyc_rejection_reason'] ??
-        source['document_rejection_reason'] ??
-        source['rejection_reason'] ??
-        source['reject_reason'] ??
-        source['reason'])
+            source['document_rejection_reason'] ??
+            source['rejection_reason'] ??
+            source['reject_reason'] ??
+            source['reason'])
         : verificationRejectionReason;
     final nextReason = (dynamicReason ?? '').toString().trim();
 

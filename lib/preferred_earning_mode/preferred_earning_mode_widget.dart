@@ -1,6 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/driver_signup_submit_service.dart';
+import '/config.dart' as app_config;
+import '/backend/api_requests/api_calls.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -136,6 +140,8 @@ class _PreferredEarningModeWidgetState extends State<PreferredEarningModeWidget>
   final scaffoldKey = GlobalKey<ScaffoldState>();
   String _selected = '';
   bool _isSubmitting = false;
+  bool _checkingExistingDriver = false;
+  String? _existingDriverCheckMessage;
 
   @override
   void initState() {
@@ -146,6 +152,64 @@ class _PreferredEarningModeWidgetState extends State<PreferredEarningModeWidget>
   void _selectMode(String mode) {
     setState(() => _selected = mode);
     FFAppState().preferredEarningMode = mode;
+  }
+
+  Future<void> _checkExistingDriver() async {
+    if (_checkingExistingDriver) return;
+    setState(() {
+      _checkingExistingDriver = true;
+      _existingDriverCheckMessage = null;
+    });
+
+    try {
+      final result = await LoginCall.call(
+        mobile: FFAppState().mobileNo,
+        fcmToken: FFAppState().fcmToken,
+      );
+      if (!mounted) return;
+
+      if (result.succeeded) {
+        final body = result.jsonBody;
+        final idValue = getJsonField(body, r'$.data.id');
+        final driverId = idValue is num
+            ? idValue.toInt()
+            : int.tryParse(idValue?.toString() ?? '') ?? 0;
+        final accessToken = LoginCall.accessToken(body) ?? '';
+        final refreshToken = LoginCall.refreshToken(body) ?? '';
+
+        if (driverId > 0 && accessToken.isNotEmpty) {
+          FFAppState().update(() {
+            FFAppState().isLoggedIn = true;
+            FFAppState().isRegistered = true;
+            FFAppState().registrationStep = 4;
+            FFAppState().driverid = driverId;
+            FFAppState().accessToken = accessToken;
+            FFAppState().refreshToken = refreshToken;
+          });
+          context.goNamedAuth(HomeWidget.routeName, mounted);
+          return;
+        }
+        setState(() {
+          _existingDriverCheckMessage =
+              'Login returned success without the driver ID or access token.';
+        });
+        return;
+      }
+
+      final message = getJsonField(result.jsonBody, r'$.message')?.toString();
+      setState(() {
+        _existingDriverCheckMessage = 'TEST login HTTP ${result.statusCode}: '
+            '${message == null || message == 'null' ? 'No message returned.' : message}';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _existingDriverCheckMessage =
+            'Could not check TEST login (${error.runtimeType}).';
+      });
+    } finally {
+      if (mounted) setState(() => _checkingExistingDriver = false);
+    }
   }
 
   Future<void> _goNext() async {
@@ -327,6 +391,10 @@ class _PreferredEarningModeWidgetState extends State<PreferredEarningModeWidget>
                         ],
                         onSelect: _selectMode,
                       ),
+                      if (kDebugMode) ...[
+                        const SizedBox(height: 12),
+                        _buildTestSessionInfo(),
+                      ],
                       const Spacer(),
 
                       // --- Sticky Bottom Button ---
@@ -374,6 +442,98 @@ class _PreferredEarningModeWidgetState extends State<PreferredEarningModeWidget>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildTestSessionInfo() {
+    final firebaseUser = FirebaseAuth.instance.currentUser;
+    final savedPhone = FFAppState().mobileNo;
+    final firebasePhone = firebaseUser?.phoneNumber?.trim() ?? '';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEAF4FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFB7D6F5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'APP SESSION INFO',
+            style: TextStyle(
+              color: Color(0xFF245B8F),
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            'API target: ${app_config.Config.baseUrl}',
+            style: const TextStyle(fontSize: 11, color: Color(0xFF243447)),
+          ),
+          Text(
+            'App phone: ${savedPhone > 0 ? savedPhone : 'not set'}',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF243447)),
+          ),
+          Text(
+            'Firebase session: ${firebaseUser == null ? 'not signed in' : 'signed in'}',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF243447)),
+          ),
+          Text(
+            'Firebase phone: ${firebasePhone.isEmpty ? 'not available' : firebasePhone}',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF243447)),
+          ),
+          Text(
+            'App login: ${FFAppState().isLoggedIn ? 'yes' : 'no'}   '
+            'Registered: ${FFAppState().isRegistered ? 'yes' : 'no'}',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF243447)),
+          ),
+          Text(
+            'Driver ID: ${FFAppState().driverid}   '
+            'Registration step: ${FFAppState().registrationStep}',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF243447)),
+          ),
+          const SizedBox(height: 5),
+          SizedBox(
+            height: 34,
+            child: OutlinedButton.icon(
+              onPressed: _checkingExistingDriver ? null : _checkExistingDriver,
+              icon: _checkingExistingDriver
+                  ? const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.login, size: 15),
+              label: Text(
+                _checkingExistingDriver
+                    ? 'Checking TEST login…'
+                    : 'Check existing driver session',
+                style: const TextStyle(fontSize: 11),
+              ),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ),
+          if (_existingDriverCheckMessage != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _existingDriverCheckMessage!,
+              style: const TextStyle(
+                fontSize: 11,
+                color: Color(0xFF9C2F2F),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

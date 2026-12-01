@@ -124,6 +124,10 @@ class DriverSignupService {
       vehicleJsonData['insurance_expiry_date'] =
           toApiDate(FFAppState().insuranceExpiryDate);
     }
+    if (FFAppState().fitnessExpiryDate.isNotEmpty) {
+      vehicleJsonData['fitness_expiry_date'] =
+          toApiDate(FFAppState().fitnessExpiryDate);
+    }
     if (FFAppState().pollutionExpiryDate.isNotEmpty) {
       vehicleJsonData['pollution_expiry_date'] =
           toApiDate(FFAppState().pollutionExpiryDate);
@@ -140,13 +144,14 @@ class DriverSignupService {
       licenseBackImage: FFAppState().licenseBackImage,
       aadhaarimage: FFAppState().aadharImage,
       aadhaarFrontImage: FFAppState().aadhaarFrontImage,
-      aadhaarBackImage: FFAppState().aadhaarBackImage,
+      aadhaarBackImage: null,
       panimage: FFAppState().panImage,
       rcFrontImage: FFAppState().rcFrontImage,
       rcBackImage: FFAppState().rcBackImage,
       vehicleImage: FFAppState().vehicleImage,
       registrationImage: FFAppState().registrationImage,
       insuranceImage: FFAppState().insurancePdf ?? FFAppState().insuranceImage,
+      fitnessCertificateImage: FFAppState().fitnessCertificateImage,
       pollutionImage: FFAppState().pollutioncertificateImage,
       driverJson: driverJsonData,
       vehicleJson: vehicleJsonData,

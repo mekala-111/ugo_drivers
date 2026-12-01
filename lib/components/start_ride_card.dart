@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:ugo_driver/constants/app_colors.dart';
 import 'package:ugo_driver/constants/responsive.dart';
 import 'package:ugo_driver/flutter_flow/flutter_flow_util.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:ugo_driver/components/rich_address_from_lat_lng.dart';
-import 'package:ugo_driver/models/payment_mode.dart';
+import 'package:ugo_driver/services/ride_navigation_service.dart';
 import '../home/ride_request_model.dart';
 import '../models/ride_status.dart';
 
@@ -28,28 +27,6 @@ class RideBottomOverlay extends StatelessWidget {
     this.onChat,
   });
 
-  // ✅ Helper to launch Google Maps Navigation
-  Future<void> _launchMap(double? lat, double? lng) async {
-    if (lat == null || lng == null) {
-      debugPrint('❌ Coordinates are null');
-      return;
-    }
-
-    final Uri googleMapsUrl = Uri.parse('google.navigation:q=$lat,$lng&mode=d');
-    final Uri fallbackUrl =
-        Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
-
-    try {
-      if (await canLaunchUrl(googleMapsUrl)) {
-        await launchUrl(googleMapsUrl);
-      } else {
-        await launchUrl(fallbackUrl, mode: LaunchMode.externalApplication);
-      }
-    } catch (e) {
-      debugPrint('❌ Could not launch map: $e');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -65,13 +42,26 @@ class RideBottomOverlay extends StatelessWidget {
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () {
+              onTap: () async {
                 final isStarted = ride.status == RideStatus.started ||
                     ride.status == RideStatus.onTrip;
-                _launchMap(
-                  isStarted ? ride.dropLat : ride.pickupLat,
-                  isStarted ? ride.dropLng : ride.pickupLng,
-                );
+                if (isStarted &&
+                    ride.pickupLat != 0 &&
+                    ride.pickupLng != 0 &&
+                    ride.dropLat != 0 &&
+                    ride.dropLng != 0) {
+                  await RideNavigationService.forBookedTrip(
+                    pickupLat: ride.pickupLat,
+                    pickupLng: ride.pickupLng,
+                    dropLat: ride.dropLat,
+                    dropLng: ride.dropLng,
+                  );
+                } else {
+                  await RideNavigationService.toPickup(
+                    pickupLat: ride.pickupLat,
+                    pickupLng: ride.pickupLng,
+                  );
+                }
               },
               borderRadius: BorderRadius.circular(30),
               child: Container(

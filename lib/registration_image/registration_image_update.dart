@@ -1,3 +1,4 @@
+import '/services/document_image_preview.dart';
 import '/constants/app_colors.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -204,7 +205,7 @@ class _RegistrationUpdateWidgetState extends State<RegistrationUpdateWidget>
         debugPrint('✅ Registration Number extracted: $regNumber');
       } else {
         _showSnackBar(
-            '⚠️ Could not detect registration number. Please enter manually.',
+            'Could not detect the registration number. Retake the front photo with the number clear and fully visible.',
             isError: true);
         debugPrint('❌ No valid registration number found in text');
       }
@@ -213,7 +214,8 @@ class _RegistrationUpdateWidgetState extends State<RegistrationUpdateWidget>
       await file.delete();
     } catch (e) {
       debugPrint('❌ OCR Error: $e');
-      _showSnackBar('OCR failed. Please enter registration number manually.',
+      _showSnackBar(
+          'Could not read the registration number. Retake the front photo with the number clear and fully visible.',
           isError: true);
     } finally {
       setState(() => _isProcessingOCR = false);
@@ -339,7 +341,10 @@ class _RegistrationUpdateWidgetState extends State<RegistrationUpdateWidget>
           ),
           const SizedBox(height: 16),
           GestureDetector(
-            onTap: onTap,
+            onTap: hasImage
+                ? () => DocumentImagePreview.show(context,
+                    bytes: image?.bytes, url: imageUrl)
+                : onTap,
             child: Container(
               width: double.infinity,
               height: 180.0,
@@ -455,11 +460,18 @@ class _RegistrationUpdateWidgetState extends State<RegistrationUpdateWidget>
                       ),
                     ),
 
-                  if (hasImage && isValid)
-                    Center(
-                      child: CustomPaint(
-                        size: const Size(120, 120),
-                        painter: VerifiedStampPainter(),
+                  if (hasImage)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: TextButton.icon(
+                        onPressed: onTap,
+                        icon: const Icon(Icons.edit, size: 16),
+                        label: const Text('Replace'),
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                        ),
                       ),
                     ),
                   if (hasImage)
@@ -831,6 +843,9 @@ class _RegistrationUpdateWidgetState extends State<RegistrationUpdateWidget>
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _registrationNumberController,
+                              readOnly: true,
+                              showCursor: false,
+                              enableInteractiveSelection: false,
                               textCapitalization: TextCapitalization.characters,
                               inputFormatters: [
                                 FilteringTextInputFormatter.allow(
@@ -871,18 +886,6 @@ class _RegistrationUpdateWidgetState extends State<RegistrationUpdateWidget>
                                 ),
                               ),
                               validator: _validateRegistrationNumber,
-                              onChanged: (value) {
-                                setState(() {
-                                  _isRegNumberValid =
-                                      _validateRegistrationNumber(value) ==
-                                          null;
-                                });
-                                if (_isRegNumberValid) {
-                                  FFAppState().registrationNumber =
-                                      value.trim().toUpperCase();
-                                  FFAppState().update(() {});
-                                }
-                              },
                             ),
                             const SizedBox(height: 8),
                             Row(
@@ -893,7 +896,7 @@ class _RegistrationUpdateWidgetState extends State<RegistrationUpdateWidget>
                                 Expanded(
                                   child: Text(
                                     _registrationNumberController.text.isEmpty
-                                        ? 'Auto-filled from photo or enter manually'
+                                        ? 'Automatically detected from the registration photo'
                                         : 'Registration number verified ✓',
                                     style: TextStyle(
                                       fontSize: 12,
@@ -986,6 +989,8 @@ class _RegistrationUpdateWidgetState extends State<RegistrationUpdateWidget>
                                 _registrationNumberController.text
                                     .trim()
                                     .toUpperCase();
+                            FFAppState().setDocumentPendingUpload(
+                                'registrationImage', true);
 
                             if (_frontImage?.bytes != null) {
                               FFAppState().rcFrontBase64 =

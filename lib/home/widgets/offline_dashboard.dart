@@ -16,6 +16,8 @@ class OfflineDashboard extends StatefulWidget {
     required this.rejectionReason,
     required this.canGoOnline,
     this.documentsIncomplete = false,
+    this.hasAnyDocumentsUploaded = false,
+    this.missingDocuments = const [],
     this.accountInactive = false,
   });
 
@@ -26,10 +28,15 @@ class OfflineDashboard extends StatefulWidget {
   final VoidCallback onOpenDocuments;
   final String verificationStatus;
   final String rejectionReason;
+
   /// True only when API says all required docs are uploaded **and** KYC is approved.
   final bool canGoOnline;
+
   /// True when API `kyc_doc_status.all_uploaded` is false.
   final bool documentsIncomplete;
+  final bool hasAnyDocumentsUploaded;
+  final List<String> missingDocuments;
+
   /// Admin has set `is_active: false` on the driver account.
   final bool accountInactive;
 
@@ -83,6 +90,12 @@ class _OfflineDashboardState extends State<OfflineDashboard>
         normalizedStatus == 'pending_verification' ||
         normalizedStatus == 'submitted' ||
         normalizedStatus == 'awaiting_kyc';
+    final hasPartialKyc = widget.documentsIncomplete &&
+        widget.hasAnyDocumentsUploaded &&
+        !isRejected;
+    final showKycPending = isPending || hasPartialKyc;
+    final compactKycLayout = widget.isDataLoaded &&
+        (widget.documentsIncomplete || showKycPending || isRejected);
 
     String titleText = FFLocalizations.of(context).getText('drv_offline');
     String subtitleText =
@@ -95,10 +108,12 @@ class _OfflineDashboardState extends State<OfflineDashboard>
     // This prevents KYC-approved drivers from seeing the "documents" state
     // during the brief loading window at login.
     if (widget.isDataLoaded) {
-      if (widget.documentsIncomplete) {
+      if (widget.documentsIncomplete && !widget.hasAnyDocumentsUploaded) {
         titleText = 'Documents required';
-        subtitleText =
-        'Upload all required documents to continue. You will be able to go online after admin approval.';
+        subtitleText = widget.missingDocuments.isEmpty
+            ? FFLocalizations.of(context)
+                .getText('drv_documents_required_online')
+            : 'Please upload: ${widget.missingDocuments.join(', ')}.';
         stateIcon = Icons.upload_file_rounded;
         stateColor = AppColors.primary;
       } else if (isRejected) {
@@ -109,9 +124,11 @@ class _OfflineDashboardState extends State<OfflineDashboard>
             : 'Reason: $reason';
         stateIcon = Icons.cancel_rounded;
         stateColor = Colors.red.shade400;
-      } else if (isPending) {
-        titleText = 'Pending for verification';
-        subtitleText = 'Waiting for admin approval. Your documents are under review.';
+      } else if (showKycPending) {
+        titleText = 'KYC pending';
+        subtitleText = hasPartialKyc
+            ? 'We have received your documents. Your KYC is pending. Complete any remaining documents from Manage Documents.'
+            : 'Waiting for admin approval. Your documents are under review.';
         stateIcon = Icons.hourglass_top_rounded;
         stateColor = Colors.amber.shade700;
       } else if (!isApproved) {
@@ -188,7 +205,10 @@ class _OfflineDashboardState extends State<OfflineDashboard>
                 ),
               ),
 
-              SizedBox(height: Responsive.verticalSpacing(context) * 5),
+              SizedBox(
+                height: Responsive.verticalSpacing(context) *
+                    (compactKycLayout ? 1 : 5),
+              ),
 
               // --- Animated Central Graphic ---
               AnimatedBuilder(
@@ -201,9 +221,13 @@ class _OfflineDashboardState extends State<OfflineDashboard>
                 },
                 child: Container(
                   width: Responsive.value(context,
-                      small: 160.0, medium: 180.0, large: 200.0),
+                      small: compactKycLayout ? 130.0 : 160.0,
+                      medium: compactKycLayout ? 150.0 : 180.0,
+                      large: compactKycLayout ? 170.0 : 200.0),
                   height: Responsive.value(context,
-                      small: 160.0, medium: 180.0, large: 200.0),
+                      small: compactKycLayout ? 130.0 : 160.0,
+                      medium: compactKycLayout ? 150.0 : 180.0,
+                      large: compactKycLayout ? 170.0 : 200.0),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     shape: BoxShape.circle,
@@ -241,7 +265,10 @@ class _OfflineDashboardState extends State<OfflineDashboard>
                 ),
               ),
 
-              SizedBox(height: Responsive.verticalSpacing(context) * 4),
+              SizedBox(
+                height: Responsive.verticalSpacing(context) *
+                    (compactKycLayout ? 1 : 4),
+              ),
 
               // --- Status Text ---
               Text(
@@ -263,13 +290,19 @@ class _OfflineDashboardState extends State<OfflineDashboard>
                 ),
               ),
 
-              SizedBox(height: Responsive.verticalSpacing(context) * 5),
+              SizedBox(
+                height: Responsive.verticalSpacing(context) *
+                    (compactKycLayout ? 1 : 5),
+              ),
 
               // --- 2. Button / Action UI Priority Logic ---
               // Only show documents/pending/inactive buttons after server data confirms it.
               // Before data loads, always show the Go Online button (greyed to indicate loading).
-              if (widget.isDataLoaded && (widget.documentsIncomplete || isRejected))
-              // STEP 1: If documents are missing or rejected, force them to upload
+              if (widget.isDataLoaded &&
+                  ((widget.documentsIncomplete &&
+                          !widget.hasAnyDocumentsUploaded) ||
+                      isRejected))
+                // STEP 1: If documents are missing or rejected, force them to upload
                 GestureDetector(
                   onTap: widget.onOpenDocuments,
                   child: AnimatedContainer(
@@ -314,9 +347,7 @@ class _OfflineDashboardState extends State<OfflineDashboard>
                         ),
                         const SizedBox(width: 12),
                         Text(
-                          widget.documentsIncomplete
-                              ? 'Upload documents'
-                              : 'Re-upload documents',
+                          'Update KYC',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: Responsive.fontSize(context, 17),
@@ -327,8 +358,8 @@ class _OfflineDashboardState extends State<OfflineDashboard>
                     ),
                   ),
                 )
-              else if (widget.isDataLoaded && isPending)
-              // STEP 2: Documents are done, but waiting for Admin Review
+              else if (widget.isDataLoaded && showKycPending)
+                // STEP 2: Documents are done, but waiting for Admin Review
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
@@ -337,102 +368,120 @@ class _OfflineDashboardState extends State<OfflineDashboard>
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: Colors.amber.shade200),
                   ),
-                  child: const Text(
-                    'Waiting for admin approval. Your documents are under review.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black87,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        hasPartialKyc
+                            ? 'KYC is pending. Complete any remaining documents to continue.'
+                            : 'Waiting for admin approval. Your documents are under review.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      if (hasPartialKyc) ...[
+                        const SizedBox(height: 10),
+                        ElevatedButton.icon(
+                          onPressed: widget.onOpenDocuments,
+                          icon: const Icon(Icons.description_outlined),
+                          label: const Text('Update KYC'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 )
               else if (widget.isDataLoaded && widget.accountInactive)
                 // STEP 3: Admin approved documents but driver account is turned off
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.deepOrange.shade50,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.deepOrange.shade200),
-                    ),
-                    child: Text(
-                      FFLocalizations.of(context).getText('drv_account_inactive'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: Colors.black87,
-                        height: 1.4,
-                      ),
-                    ),
-                  )
-                else
-                // STEP 4: All clear (or still loading). Show Go Online Button.
-                  GestureDetector(
-                    onTap: () {
-                      if (widget.canGoOnline && widget.isDataLoaded) {
-                        widget.onGoOnline();
-                      }
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: pad * 2.5,
-                        vertical: btnH * 0.25,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: (widget.canGoOnline && widget.isDataLoaded)
-                              ? [
-                            AppColors.primary,
-                            AppColors.primary.withValues(alpha: 0.8)
-                          ]
-                              : [
-                            AppColors.primary.withValues(alpha: 0.92),
-                            AppColors.primary.withValues(alpha: 0.8)
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(30),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.primary.withValues(alpha: 0.3),
-                            blurRadius: 20,
-                            spreadRadius: 2,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.power_settings_new_rounded,
-                              color: Colors.white,
-                              size: 22,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            FFLocalizations.of(context).getText('drv_go_online'),
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: Responsive.fontSize(context, 17),
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.deepOrange.shade50,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.deepOrange.shade200),
+                  ),
+                  child: Text(
+                    FFLocalizations.of(context).getText('drv_account_inactive'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                      height: 1.4,
                     ),
                   ),
-
+                )
+              else
+                // STEP 4: All clear (or still loading). Show Go Online Button.
+                GestureDetector(
+                  onTap: () {
+                    if (widget.canGoOnline && widget.isDataLoaded) {
+                      widget.onGoOnline();
+                    }
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: pad * 2.5,
+                      vertical: btnH * 0.25,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: (widget.canGoOnline && widget.isDataLoaded)
+                            ? [
+                                AppColors.primary,
+                                AppColors.primary.withValues(alpha: 0.8)
+                              ]
+                            : [
+                                AppColors.primary.withValues(alpha: 0.92),
+                                AppColors.primary.withValues(alpha: 0.8)
+                              ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(30),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.3),
+                          blurRadius: 20,
+                          spreadRadius: 2,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.power_settings_new_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          FFLocalizations.of(context).getText('drv_go_online'),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: Responsive.fontSize(context, 17),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
 
               SizedBox(height: Responsive.verticalSpacing(context) * 2),
             ],

@@ -23,14 +23,27 @@ class PreLoginPermissionsScreen extends StatefulWidget {
       _PreLoginPermissionsScreenState();
 }
 
-class _PreLoginPermissionsScreenState extends State<PreLoginPermissionsScreen> {
+class _PreLoginPermissionsScreenState extends State<PreLoginPermissionsScreen>
+    with WidgetsBindingObserver {
   bool _batteryGranted = false;
   bool _locationGranted = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshStatuses();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshStatuses();
   }
 
   Future<void> _refreshStatuses() async {
@@ -71,7 +84,8 @@ class _PreLoginPermissionsScreenState extends State<PreLoginPermissionsScreen> {
           ),
         );
         if (agreed == true) {
-          await Permission.locationAlways.request();
+          final result = await Permission.locationAlways.request();
+          if (!result.isGranted) await openAppSettings();
         }
       }
     }
@@ -79,6 +93,14 @@ class _PreLoginPermissionsScreenState extends State<PreLoginPermissionsScreen> {
   }
 
   void _onSubmit() {
+    if (!_locationGranted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content:
+            Text('Allow location all the time in app settings to go online.'),
+      ));
+      openAppSettings();
+      return;
+    }
     widget.onComplete();
   }
 

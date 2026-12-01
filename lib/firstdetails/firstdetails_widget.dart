@@ -124,7 +124,7 @@ class _FirstdetailsWidgetState extends State<FirstdetailsWidget> {
                     // 1️⃣ VIBRANT HEADER
                     // ==========================================
                     Container(
-                      height: headerHeight,
+                      constraints: BoxConstraints(minHeight: headerHeight),
                       width: double.infinity,
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
@@ -149,10 +149,10 @@ class _FirstdetailsWidgetState extends State<FirstdetailsWidget> {
                           padding: EdgeInsets.symmetric(
                               horizontal: horizontalPadding),
                           child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              SizedBox(height: isSmall ? 12 : 20),
-                              const Spacer(),
+                              SizedBox(height: isSmall ? 24 : 36),
                               Center(
                                 child: Text(
                                   FFLocalizations.of(context).getText('fd0001'),
@@ -163,7 +163,7 @@ class _FirstdetailsWidgetState extends State<FirstdetailsWidget> {
                                   ),
                                 ),
                               ),
-                              const Spacer(),
+                              const SizedBox(height: 12),
                               Center(
                                 child: Text(
                                   FFLocalizations.of(context).getText('fd0002'),

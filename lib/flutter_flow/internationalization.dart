@@ -19,6 +19,7 @@ class FFLocalizations {
   static Future initialize() async {
     _prefs ??= await SharedPreferences.getInstance();
   }
+
   static Future storeLocale(String locale) =>
       _prefs?.setString(_kLocaleStorageKey, locale) ?? Future.value(false);
   static Locale? getStoredLocale() {
@@ -716,14 +717,24 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'నాలుగు మూలలు కనిపించాలి',
     },
     'guide0003': {
-      'en': 'Avoid glare and shadows',
-      'hi': 'चमक और छाया से बचें',
-      'te': 'ప్రతిబింబం మరియు నీడలు నివారించండి',
+      'en': 'Avoid glare, shadows, and blur',
+      'hi': 'चमक, छाया और धुंधलापन न हो',
+      'te': 'గ్లేర్, నీడలు మరియు బ్లర్ నివారించండి',
     },
     'guide0004': {
       'en': '✓ Images persist after app restart',
       'hi': '✓ ऐप रीस्टार्ट के बाद भी इमेज रहेंगी',
       'te': '✓ యాప్ రీస్టార్ట్ తర్వాత కూడా చిత్రాలు ఉంటాయి',
+    },
+    'guide0005': {
+      'en': 'Use bright, even lighting',
+      'hi': 'अच्छी और समान रोशनी का उपयोग करें',
+      'te': 'మంచి, సమానమైన వెలుతురు ఉపయోగించండి',
+    },
+    'guide0006': {
+      'en': 'Keep the full card flat and in focus',
+      'hi': 'पूरा कार्ड सीधा और फोकस में रखें',
+      'te': 'పూర్తి కార్డును సరిగా, ఫోకస్‌లో ఉంచండి',
     },
   },
   // common_badges_upload
@@ -787,9 +798,12 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'OCR తో ఆటో-ఫిల్',
     },
     'dl0003': {
-      'en': 'Upload front side to auto-fill DL number',
-      'hi': 'DL नंबर स्वतः भरने के लिए आगे की तरफ अपलोड करें',
-      'te': 'DL నంబర్ ఆటో-ఫిల్ కోసం ముందు వైపు అప్లోడ్ చేయండి',
+      'en':
+          'Photo tips: use bright, even light. Keep the full licence flat and in focus; avoid glare, shadows, and blur. The number is detected automatically.',
+      'hi':
+          'फोटो सुझाव: अच्छी और समान रोशनी रखें। पूरा लाइसेंस सीधा और फोकस में रखें; चमक, छाया और धुंधलापन न हो। नंबर अपने आप पहचाना जाएगा।',
+      'te':
+          'ఫోటో సూచనలు: మంచి, సమానమైన వెలుతురులో తీయండి. పూర్తి లైసెన్స్‌ను సరిగా, ఫోకస్‌లో ఉంచండి; గ్లేర్, నీడలు, బ్లర్ ఉండకూడదు. నంబర్ ఆటోమేటిక్‌గా గుర్తించబడుతుంది.',
     },
     'dl0004': {
       'en': 'Photo & License number visible',
@@ -812,19 +826,22 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'ఆటో-ఫిల్ అయ్యింది',
     },
     'dl0008': {
-      'en': 'KA01 20200001234',
-      'hi': 'KA01 20200001234',
-      'te': 'KA01 20200001234',
+      'en': 'Detected from front photo',
+      'hi': 'आगे की फोटो से पहचाना जाएगा',
+      'te': 'ముందు ఫోటో నుంచి గుర్తించబడుతుంది',
     },
     'dl0009': {
-      'en': 'Auto-filled from photo or enter manually',
-      'hi': 'फोटो से स्वतः भरा गया या मैन्युअली दर्ज करें',
-      'te': 'ఫోటో నుండి ఆటో-ఫిల్ లేదా మాన్యువల్‌గా నమోదు చేయండి',
+      'en':
+          'Upload a clear front photo to detect the number. This field is read-only.',
+      'hi':
+          'नंबर पहचानने के लिए सामने की साफ फोटो अपलोड करें। यह फ़ील्ड केवल पढ़ने के लिए है।',
+      'te':
+          'నంబర్ గుర్తించడానికి ముందు వైపు స్పష్టమైన ఫోటోను అప్లోడ్ చేయండి. ఈ ఫీల్డ్ చదవడానికి మాత్రమే.',
     },
     'dl0010': {
-      'en': 'License number verified ✓',
-      'hi': 'लाइसेंस नंबर सत्यापित ✓',
-      'te': 'లైసెన్స్ నంబర్ ధృవీకరించబడింది ✓',
+      'en': 'Detected from photo · read-only ✓',
+      'hi': 'फोटो से पहचाना गया · केवल पढ़ने के लिए ✓',
+      'te': 'ఫోటో నుంచి గుర్తించబడింది · చదవడానికి మాత్రమే ✓',
     },
     'dl0011': {
       'en': 'License Expiry Date',
@@ -933,9 +950,9 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'ఆధార్ కార్డ్ అప్లోడ్ చేయండి',
     },
     'aad0002': {
-      'en': 'Both sides required',
-      'hi': 'दोनों तरफ आवश्यक',
-      'te': 'రెండు వైపులు అవసరం',
+      'en': 'Front side only',
+      'hi': 'केवल सामने की तरफ',
+      'te': 'ముందు వైపు మాత్రమే',
     },
     'aad0003': {
       'en': 'Photo & Aadhaar number visible',
@@ -1320,9 +1337,9 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'మీ ప్రొఫైల్ ఫోటో తీసుకోండి',
     },
     'face0004': {
-      'en': 'Live camera only - Fraud prevention',
-      'hi': 'केवल लाइव कैमरा - धोखाधड़ी रोकथाम',
-      'te': 'లైవ్ కెమెరా మాత్రమే - మోసాల నివారణ',
+      'en': 'Camera or gallery photo',
+      'hi': 'कैमरा या गैलरी फोटो',
+      'te': 'కెమెరా లేదా గ్యాలరీ ఫోటో',
     },
     'face0005': {
       'en':
@@ -1338,12 +1355,9 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'భద్రతా సూచన',
     },
     'face0007': {
-      'en':
-          'For fraud prevention, you must take a live photo using your camera. Gallery photos are not allowed.',
-      'hi':
-          'धोखाधड़ी रोकथाम के लिए, आपको कैमरे से लाइव फोटो लेनी होगी। गैलरी फोटो की अनुमति नहीं है।',
-      'te':
-          'మోసాల నివారణ కోసం, మీరు కెమెరాతో లైవ్ ఫోటో తీయాలి. గ్యాలరీ ఫోటోలు అనుమతించబడవు.',
+      'en': 'Choose a clear profile photo from your camera or gallery.',
+      'hi': 'कैमरा या गैलरी से साफ़ प्रोफ़ाइल फोटो चुनें।',
+      'te': 'కెమెరా లేదా గ్యాలరీ నుంచి స్పష్టమైన ప్రొఫైల్ ఫోటో ఎంచుకోండి.',
     },
     'face0008': {
       'en': 'Photo Guidelines',
@@ -1376,9 +1390,9 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'మసకగా లేదా తక్కువ నాణ్యత ఉన్న చిత్రాలను నివారించండి',
     },
     'face0014': {
-      'en': 'Live photo required - No saved photos allowed',
-      'hi': 'लाइव फोटो आवश्यक - सेव की गई फोटो की अनुमति नहीं है',
-      'te': 'లైవ్ ఫోటో అవసరం - సేవ్ చేసిన ఫోటోలు అనుమతించబడవు',
+      'en': 'Take a photo or choose one from your gallery',
+      'hi': 'फोटो लें या गैलरी से चुनें',
+      'te': 'ఫోటో తీయండి లేదా గ్యాలరీ నుంచి ఎంచుకోండి',
     },
     'face0015': {
       'en': 'Tap to capture',
@@ -1386,14 +1400,14 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'క్యాప్చర్ చేయడానికి ట్యాప్ చేయండి',
     },
     'face0016': {
-      'en': 'Live camera only',
-      'hi': 'केवल लाइव कैमरा',
-      'te': 'లైవ్ కెమెరా మాత్రమే',
+      'en': 'Camera or gallery',
+      'hi': 'कैमरा या गैलरी',
+      'te': 'కెమెరా లేదా గ్యాలరీ',
     },
     'face0017': {
-      'en': '✓ Photo verified',
-      'hi': '✓ फोटो सत्यापित',
-      'te': '✓ ఫోటో ధృవీకరించబడింది',
+      'en': 'Photo ready — submit for KYC review',
+      'hi': 'फोटो तैयार है — KYC जांच के लिए जमा करें',
+      'te': 'ఫోటో సిద్ధంగా ఉంది — KYC సమీక్షకు సమర్పించండి',
     },
     'face0018': {
       'en': 'Photo captured',
@@ -1411,9 +1425,11 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'కెమెరా తెరచండి',
     },
     'face0021': {
-      'en': 'Profile photo saved successfully!',
-      'hi': 'प्रोफ़ाइल फोटो सफलतापूर्वक सेव हो गई!',
-      'te': 'ప్రొఫైల్ ఫోటో విజయవంతంగా సేవ్ అయింది!',
+      'en':
+          'Photo saved here. Tap Update Documents to submit it for KYC review.',
+      'hi': 'फोटो सेव हो गई। KYC जांच के लिए Update Documents पर टैप करें।',
+      'te':
+          'ఫోటో సేవ్ అయింది. KYC సమీక్షకు పంపడానికి Update Documents నొక్కండి.',
     },
     'face0022': {
       'en': 'Continue',
@@ -1722,9 +1738,9 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': 'డాక్యుమెంట్లు అప్డేట్ చేయండి',
     },
     'docm0016': {
-      'en': 'Ready to Update',
-      'hi': 'अपडेट के लिए तैयार',
-      'te': 'అప్డేట్‌కు సిద్ధం',
+      'en': 'Saved — tap Update Documents to submit',
+      'hi': 'सेव हो गया — जमा करने के लिए Update Documents दबाएं',
+      'te': 'సేవ్ అయింది — సమర్పించడానికి Update Documents నొక్కండి',
     },
     'docm0017': {
       'en': 'Submit for admin approval',
@@ -6141,6 +6157,14 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te':
           'మీ ఖాతా నిష్క్రియంగా ఉంది. ప్రొఫైల్ ప్రారంభించబడిన తర్వాత సపోర్ట్‌ను సంప్రదించండి.',
     },
+    'drv_documents_required_online': {
+      'en':
+          'You can’t go online yet. Upload all required documents and wait for admin approval.',
+      'hi':
+          'आप अभी ऑनलाइन नहीं हो सकते। सभी आवश्यक दस्तावेज़ अपलोड करें और व्यवस्थापक की मंज़ूरी की प्रतीक्षा करें।',
+      'te':
+          'మీరు ఇంకా ఆన్‌లైన్‌కి వెళ్లలేరు. అవసరమైన అన్ని పత్రాలను అప్‌లోడ్ చేసి, అడ్మిన్ ఆమోదం కోసం వేచి ఉండండి.',
+    },
     'drv_go_online': {
       'en': 'GO ONLINE',
       'hi': 'ऑनलाइन जाएं',
@@ -6241,15 +6265,15 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'te': '{current} / {total}',
     },
     'drv_pickup_distance': {
-      'en': 'Pickup Distance',
-      'hi': 'पिकअप दूरी',
-      'te': 'పికప్ దూరం'
+      'en': 'To Pickup',
+      'hi': 'पिकअप तक',
+      'te': 'పికప్ వరకు'
     },
     'drv_fare': {'en': 'Fare', 'hi': 'किराया', 'te': 'ఛార్జీ'},
     'drv_drop_distance': {
-      'en': 'Drop Distance',
-      'hi': 'ड्रॉप दूरी',
-      'te': 'డ్రాప్ దూరం'
+      'en': 'Trip Distance',
+      'hi': 'यात्रा दूरी',
+      'te': 'ట్రిప్ దూరం'
     },
     'drv_drop': {'en': 'Drop', 'hi': 'ड्रॉप', 'te': 'డ్రాప్'},
     'drv_pickup': {'en': 'Pickup', 'hi': 'पिकअप', 'te': 'పికప్'},

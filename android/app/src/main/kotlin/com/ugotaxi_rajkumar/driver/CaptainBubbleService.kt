@@ -46,6 +46,13 @@ class CaptainBubbleService : Service() {
         /** Optional badge on bubble (e.g. stacked SEARCHING rides). */
         @Volatile
         var pendingRequestCount: Int = 0
+
+        // Android can recreate the Service while its process and overlay live on.
+        @Volatile
+        private var bubbleOwner: CaptainBubbleService? = null
+
+        /** Prevent overlapping show requests from adding two WindowManager views. */
+        private var bubbleCreationInProgress: Boolean = false
     }
 
     private lateinit var windowManager: WindowManager
@@ -74,6 +81,14 @@ class CaptainBubbleService : Service() {
         safeStartForeground()
         
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        synchronized(CaptainBubbleService::class.java) {
+            bubbleOwner?.takeIf { it !== this }?.let { previous ->
+                previous.hideBubble()
+                previous.hideRideRequestOverlay()
+            }
+            bubbleOwner = this
+        }
 
         serviceScope.launch {
             RideEventRepository.rideState.collectLatest { state ->
@@ -113,17 +128,9 @@ class CaptainBubbleService : Service() {
             Log.w(TAG, "onTaskRemoved: no overlay permission — not restarting")
             return
         }
-        try {
-            val i = Intent(applicationContext, CaptainBubbleService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                applicationContext.startForegroundService(i)
-            } else {
-                applicationContext.startService(i)
-            }
-            Log.i(TAG, "onTaskRemoved: restarted foreground service (still online)")
-        } catch (e: Exception) {
-            Log.e(TAG, "onTaskRemoved: restart failed", e)
-        }
+        // This service is START_STICKY. Starting it again from its own
+        // onTaskRemoved callback is redundant and can race overlay restoration.
+        Log.i(TAG, "onTaskRemoved: keeping the existing sticky service online")
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -623,7 +630,26 @@ class CaptainBubbleService : Service() {
     }
 
     private fun showBubble() {
-        if (bubbleView != null) return
+        synchronized(CaptainBubbleService::class.java) {
+            // Only the currently registered service may own the system overlay.
+            // A previous instance can still receive a queued Flow callback while it
+            // is being torn down; it must not reclaim ownership or add another view.
+            if (bubbleOwner !== this) return
+            if (bubbleView?.isAttachedToWindow == true || bubbleCreationInProgress) return
+            bubbleCreationInProgress = true
+            try {
+                // Hold the ownership lock until addView and listener setup finish.
+                // A replacement service then waits, takes ownership, and removes
+                // this complete view before it can display its own bubble.
+                createBubbleView()
+            } finally {
+                bubbleCreationInProgress = false
+            }
+        }
+    }
+
+    private fun createBubbleView() {
+        bubbleView = null
         if (!hasOverlayPermission()) {
             Log.w(TAG, "Overlay permission missing, skipping floating bubble")
             return
@@ -649,6 +675,7 @@ class CaptainBubbleService : Service() {
 
         try {
             windowManager.addView(bubbleView, params)
+            Log.i(TAG, "Created the single owned floating bubble")
         } catch (e: SecurityException) {
             Log.e(TAG, "Failed to add bubble overlay due to missing permission", e)
             bubbleView = null
@@ -746,11 +773,18 @@ class CaptainBubbleService : Service() {
     }
 
     private fun hideBubble() {
-        bubbleView?.let {
-            if (it.isAttachedToWindow) {
-                windowManager.removeView(it)
+        bubbleView?.let(::removeBubbleView)
+    }
+
+    private fun removeBubbleView(view: View) {
+        try {
+            if (view.isAttachedToWindow) {
+                windowManager.removeViewImmediate(view)
             }
-            bubbleView = null
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not remove stale bubble overlay", e)
+        } finally {
+            if (bubbleView === view) bubbleView = null
         }
     }
 
@@ -822,5 +856,11 @@ class CaptainBubbleService : Service() {
         serviceScope.cancel()
         hideBubble()
         hideRideRequestOverlay()
+        synchronized(CaptainBubbleService::class.java) {
+            if (bubbleOwner === this) {
+                bubbleOwner = null
+                bubbleCreationInProgress = false
+            }
+        }
     }
 }

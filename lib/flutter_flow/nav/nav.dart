@@ -771,9 +771,13 @@ class FFRoute {
           final child = appStateNotifier.loading
               ? Container(
                   color: AppColors.primary,
-                  child: Image.asset(
-                    'assets/images/logo--_1.png',
-                    fit: BoxFit.none,
+                  child: Center(
+                    child: Image.asset(
+                      'assets/images/logo--_1.png',
+                      width: 200,
+                      height: 120,
+                      fit: BoxFit.contain,
+                    ),
                   ),
                 )
               : page;

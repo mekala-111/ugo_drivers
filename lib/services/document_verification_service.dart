@@ -73,13 +73,14 @@ class DocumentVerificationService {
 
     // 4. Aadhaar (required)
     final hasAadhaar = _hasDoc(FFAppState().aadharImage) ||
-        _hasDoc(FFAppState().aadhaarFrontImage) ||
-        _hasDoc(FFAppState().aadhaarBackImage);
+        _hasDoc(FFAppState().aadhaarFrontImage);
     if (!hasAadhaar) {
-      errors.add('Aadhaar: Front and/or back image is required');
+      errors.add('Aadhaar: Front image is required');
     }
-    if (FFAppState().aadharNumber.trim().isNotEmpty &&
-        InputValidators.aadhaarError(FFAppState().aadharNumber) != null) {
+    if (FFAppState().aadharNumber.trim().isEmpty) {
+      errors.add('Aadhaar: Number could not be read from the front image');
+    } else if (InputValidators.aadhaarError(FFAppState().aadharNumber) !=
+        null) {
       errors.add(
           'Aadhaar: ${InputValidators.aadhaarError(FFAppState().aadharNumber)}');
     }
@@ -110,14 +111,6 @@ class DocumentVerificationService {
     if (!hasRC) {
       errors.add(
           'RC (Registration Certificate): Front and/or back image is required');
-    }
-
-    if (!_hasDoc(FFAppState().insuranceImage) &&
-        !_hasDoc(FFAppState().insurancePdf)) {
-      errors.add('Insurance document image is required');
-    }
-    if (FFAppState().insuranceExpiryDate.trim().isEmpty) {
-      errors.add('Insurance expiry date is required');
     }
 
     return DocumentVerificationResult(

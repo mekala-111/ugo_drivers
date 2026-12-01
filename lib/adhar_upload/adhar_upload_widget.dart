@@ -1,3 +1,5 @@
+import '/services/aadhaar_ocr.dart';
+import '/services/document_image_preview.dart';
 import '/constants/app_colors.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -34,11 +36,6 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
   FFUploadedFile? _frontImage;
   String? _frontImageUrl;
   bool _isFrontValid = false;
-
-  // Back side variables
-  FFUploadedFile? _backImage;
-  String? _backImageUrl;
-  bool _isBackValid = false;
 
   bool _isAadhaarValid = false;
 
@@ -80,10 +77,6 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
         'Front Image (bytes): ${FFAppState().aadharImage?.bytes?.length ?? 0}');
     debugPrint('Front Image URL: ${FFAppState().aadharFrontImageUrl}');
     debugPrint('Front Base64: ${FFAppState().aadharFrontBase64.length} chars');
-    debugPrint(
-        'Back Image (bytes): ${FFAppState().aadharBackImage?.bytes?.length ?? 0}');
-    debugPrint('Back Image URL: ${FFAppState().aadharBackImageUrl}');
-    debugPrint('Back Base64: ${FFAppState().aadharBackBase64.length} chars');
     debugPrint('Aadhaar Number: ${FFAppState().aadharNumber}');
     debugPrint('═══════════════════════════════════════\n');
   }
@@ -125,40 +118,6 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
         _isFrontValid = true;
       });
       debugPrint('✅ Front image loaded from memory');
-    }
-
-    // BACK IMAGE LOADING PRIORITY:
-    // 1. Check Base64 (persisted across restarts)
-    // 2. Check URL (from server)
-    // 3. Check bytes (current session only)
-
-    if (FFAppState().aadharBackBase64.isNotEmpty) {
-      try {
-        Uint8List bytes = base64Decode(FFAppState().aadharBackBase64);
-        setState(() {
-          _backImage = FFUploadedFile(
-            bytes: bytes,
-            name: 'back_aadhaar.jpg',
-          );
-          _isBackValid = true;
-        });
-        debugPrint('✅ Back image loaded from Base64 (${bytes.length} bytes)');
-      } catch (e) {
-        debugPrint('❌ Error decoding back Base64: $e');
-      }
-    } else if (FFAppState().aadharBackImageUrl.isNotEmpty) {
-      setState(() {
-        _backImageUrl = FFAppState().aadharBackImageUrl;
-        _isBackValid = true;
-      });
-      debugPrint('✅ Back image URL loaded: ${FFAppState().aadharBackImageUrl}');
-    } else if (FFAppState().aadharBackImage?.bytes != null &&
-        FFAppState().aadharBackImage!.bytes!.isNotEmpty) {
-      setState(() {
-        _backImage = FFAppState().aadharBackImage;
-        _isBackValid = true;
-      });
-      debugPrint('✅ Back image loaded from memory');
     }
 
     // Load saved Aadhaar number and auto-fill
@@ -336,7 +295,10 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
           ),
           const SizedBox(height: 16),
           GestureDetector(
-            onTap: onTap,
+            onTap: hasImage
+                ? () => DocumentImagePreview.show(context,
+                    bytes: image?.bytes, url: imageUrl)
+                : onTap,
             child: Container(
               width: double.infinity,
               height: 180.0,
@@ -455,15 +417,20 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                   ),
 
                   // VERIFIED STAMP WATERMARK (Center)
-                  if (hasImage && isValid)
-                    Center(
-                      child: CustomPaint(
-                        size: const Size(120, 120),
-                        painter: VerifiedStampPainter(),
+                  if (hasImage)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: TextButton.icon(
+                        onPressed: onTap,
+                        icon: const Icon(Icons.edit, size: 16),
+                        label: const Text('Replace'),
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                        ),
                       ),
                     ),
-
-                  // Top-right corner - Remove button
                   if (hasImage)
                     Positioned(
                       top: 8,
@@ -715,6 +682,23 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                                     '✅ Front image saved as Base64 (${base64Image.length} chars)');
                               }
 
+                              final number = await AadhaarOcr.readNumber(
+                                _frontImage!.bytes!,
+                                _validateAadhaarWithVerhoeff,
+                              );
+                              if (!mounted) return;
+                              setState(() {
+                                _aadhaarController.text = number == null
+                                    ? ''
+                                    : _formatAadhaarNumber(number);
+                                _isAadhaarValid = number != null;
+                              });
+                              FFAppState().aadharNumber = number ?? '';
+                              if (number == null) {
+                                _showSnackBar(
+                                    'Could not read a valid Aadhaar number. Retake the front photo with the number clear and in focus.',
+                                    isError: true);
+                              }
                               FFAppState().update(() {});
 
                               debugPrint('✅ Front image saved to FFAppState');
@@ -737,6 +721,9 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                           FFAppState().aadharImage = null;
                           FFAppState().aadharFrontImageUrl = '';
                           FFAppState().aadharFrontBase64 = '';
+                          _aadhaarController.clear();
+                          _isAadhaarValid = false;
+                          FFAppState().aadharNumber = '';
                           FFAppState().update(() {});
 
                           debugPrint('❌ Front image removed from FFAppState');
@@ -748,92 +735,6 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                       ),
 
                       const SizedBox(height: 20),
-
-                      // Back Side
-                      _buildImageCard(
-                        title: FFLocalizations.of(context).getText('doc0002'),
-                        subtitle:
-                            FFLocalizations.of(context).getText('aad0004'),
-                        icon: Icons.contact_mail,
-                        image: _backImage,
-                        imageUrl: _backImageUrl,
-                        isValid: _isBackValid,
-                        onTap: () async {
-                          final selectedMedia =
-                              await selectMediaWithSourceBottomSheet(
-                            context: context,
-                            allowPhoto: true,
-                          );
-                          if (selectedMedia != null &&
-                              selectedMedia.every((m) =>
-                                  validateFileFormat(m.storagePath, context)) &&
-                              selectedMedia.every(
-                                  (m) => validateImageSize(m.bytes, context))) {
-                            var selectedUploadedFiles = <FFUploadedFile>[];
-                            try {
-                              selectedUploadedFiles = selectedMedia
-                                  .map((m) => FFUploadedFile(
-                                        name: m.storagePath.split('/').last,
-                                        bytes: m.bytes,
-                                        height: m.dimensions?.height,
-                                        width: m.dimensions?.width,
-                                        blurHash: m.blurHash,
-                                        originalFilename: m.originalFilename,
-                                      ))
-                                  .toList();
-                            } catch (e) {
-                              debugPrint('❌ Error creating uploaded file: $e');
-                            }
-                            if (selectedUploadedFiles.isNotEmpty) {
-                              setState(() {
-                                _backImage = selectedUploadedFiles.first;
-                                _backImageUrl = null;
-                                _isBackValid = true;
-                              });
-
-                              // ✅ Save to FFAppState (bytes + Base64)
-                              FFAppState().aadharBackImage = _backImage;
-
-                              // Convert to Base64 for persistence
-                              if (_backImage?.bytes != null) {
-                                String base64Image =
-                                    base64Encode(_backImage!.bytes!);
-                                FFAppState().aadharBackBase64 = base64Image;
-                                debugPrint(
-                                    '✅ Back image saved as Base64 (${base64Image.length} chars)');
-                              }
-
-                              FFAppState().update(() {});
-
-                              debugPrint('✅ Back image saved to FFAppState');
-                              debugPrint(
-                                  '   Bytes: ${_backImage?.bytes?.length}');
-
-                              _showSnackBar(FFLocalizations.of(context)
-                                  .getText('doc0004'));
-                            }
-                          }
-                        },
-                        onRemove: () {
-                          setState(() {
-                            _backImage = null;
-                            _backImageUrl = null;
-                            _isBackValid = false;
-                          });
-
-                          // Clear from FFAppState
-                          FFAppState().aadharBackImage = null;
-                          FFAppState().aadharBackImageUrl = '';
-                          FFAppState().aadharBackBase64 = '';
-                          FFAppState().update(() {});
-
-                          debugPrint('❌ Back image removed from FFAppState');
-
-                          _showSnackBar(
-                              FFLocalizations.of(context).getText('doc0006'),
-                              isError: true);
-                        },
-                      ),
 
                       const SizedBox(height: 24),
 
@@ -915,6 +816,7 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _aadhaarController,
+                              readOnly: true,
                               keyboardType: TextInputType.number,
                               inputFormatters: [
                                 FilteringTextInputFormatter.digitsOnly,
@@ -922,8 +824,7 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                                 _AadhaarInputFormatter(),
                               ],
                               decoration: InputDecoration(
-                                hintText: FFLocalizations.of(context)
-                                    .getText('aad0006'),
+                                hintText: 'Detected from front photo',
                                 hintStyle: TextStyle(color: Colors.grey[400]),
                                 prefixIcon: const Icon(
                                   Icons.credit_card,
@@ -987,8 +888,7 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                                 Expanded(
                                   child: Text(
                                     _aadhaarController.text.isEmpty
-                                        ? FFLocalizations.of(context)
-                                            .getText('aad0007')
+                                        ? 'Upload front photo to read Aadhaar number'
                                         : FFLocalizations.of(context)
                                             .getText('aad0008'),
                                     style: TextStyle(
@@ -1037,7 +937,7 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                             ),
                             const SizedBox(height: 12),
                             _buildGuideline(
-                                FFLocalizations.of(context).getText('dl0013')),
+                                'Upload the front side with the 12-digit number clearly visible'),
                             _buildGuideline(FFLocalizations.of(context)
                                 .getText('guide0002')),
                             _buildGuideline(FFLocalizations.of(context)
@@ -1062,10 +962,6 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                             bool hasFrontImage = (_frontImage?.bytes != null) ||
                                 (_frontImageUrl != null &&
                                     _frontImageUrl!.isNotEmpty);
-                            bool hasBackImage = (_backImage?.bytes != null) ||
-                                (_backImageUrl != null &&
-                                    _backImageUrl!.isNotEmpty);
-
                             if (!hasFrontImage) {
                               _showSnackBar(
                                   FFLocalizations.of(context)
@@ -1073,45 +969,29 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                                   isError: true);
                               return;
                             }
-                            if (!hasBackImage) {
-                              _showSnackBar(
-                                  FFLocalizations.of(context)
-                                      .getText('aad0012'),
-                                  isError: true);
-                              return;
-                            }
-
                             // Save all data to FFAppState
                             FFAppState().aadharImage =
                                 _frontImage; // Keep for backwards compatibility
                             FFAppState().aadhaarFrontImage =
                                 _frontImage; // New front image property
-                            FFAppState().aadhaarBackImage =
-                                _backImage; // Back image property
                             FFAppState().aadharNumber =
                                 _aadhaarController.text.replaceAll(' ', '');
+                            FFAppState().aadhaarBackImage = null;
+                            FFAppState().aadharBackImage = null;
+                            FFAppState().aadharBackBase64 = '';
+                            FFAppState().aadharBackImageUrl = '';
 
                             // Save Base64 for persistence
                             if (_frontImage?.bytes != null) {
                               FFAppState().aadharFrontBase64 =
                                   base64Encode(_frontImage!.bytes!);
                             }
-                            if (_backImage?.bytes != null) {
-                              FFAppState().aadharBackBase64 =
-                                  base64Encode(_backImage!.bytes!);
-                            }
-
                             // If you have URLs from server, save them too
                             if (_frontImageUrl != null &&
                                 _frontImageUrl!.isNotEmpty) {
                               FFAppState().aadharFrontImageUrl =
                                   _frontImageUrl!;
                             }
-                            if (_backImageUrl != null &&
-                                _backImageUrl!.isNotEmpty) {
-                              FFAppState().aadharBackImageUrl = _backImageUrl!;
-                            }
-
                             FFAppState().update(() {});
 
                             debugPrint('✅ All data saved to FFAppState:');
@@ -1121,14 +1001,6 @@ class _AdharUploadWidgetState extends State<AdharUploadWidget>
                                 '   Front URL: ${_frontImageUrl ?? "None"}');
                             debugPrint(
                                 '   Front Base64: ${FFAppState().aadharFrontBase64.length} chars');
-                            debugPrint(
-                                '   Back: ${_backImage?.bytes?.length ?? 0} bytes');
-                            debugPrint(
-                                '   Back URL: ${_backImageUrl ?? "None"}');
-                            debugPrint(
-                                '   Back Base64: ${FFAppState().aadharBackBase64.length} chars');
-                            debugPrint(
-                                '   Number: ${FFAppState().aadharNumber}');
 
                             _showSnackBar(
                                 FFLocalizations.of(context).getText('aad0013'));

@@ -1,3 +1,4 @@
+import '/services/document_image_preview.dart';
 // ignore_for_file: unused_field, unused_element
 
 import '/backend/api_requests/api_calls.dart';
@@ -160,6 +161,9 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
     if (FFAppState().insuranceExpiryDate.isNotEmpty) {
       _insuranceExpiryController.text = FFAppState().insuranceExpiryDate;
     }
+    if (FFAppState().fitnessExpiryDate.isNotEmpty) {
+      _fitnessExpiryController.text = FFAppState().fitnessExpiryDate;
+    }
     if (FFAppState().pollutionExpiryDate.isNotEmpty) {
       _pollutionExpiryController.text = FFAppState().pollutionExpiryDate;
     }
@@ -193,12 +197,22 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
       } catch (e) {
         debugPrint('❌ Insurance decode error: $e');
       }
-    } else if (FFAppState().insuranceImage?.bytes != null &&
-        FFAppState().insuranceImage!.bytes!.isNotEmpty) {
+    } else if ((FFAppState().insurancePdf ?? FFAppState().insuranceImage)
+                ?.bytes !=
+            null &&
+        (FFAppState().insurancePdf ?? FFAppState().insuranceImage)!
+            .bytes!
+            .isNotEmpty) {
       setState(() {
-        _insuranceImage = FFAppState().insuranceImage;
+        _insuranceImage =
+            FFAppState().insurancePdf ?? FFAppState().insuranceImage;
         _isInsuranceValid = true;
       });
+    }
+
+    if (FFAppState().fitnessCertificateImage?.bytes != null &&
+        FFAppState().fitnessCertificateImage!.bytes!.isNotEmpty) {
+      setState(() => _fitnessImage = FFAppState().fitnessCertificateImage);
     }
   }
 
@@ -374,8 +388,8 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
                     const SizedBox(height: 24),
                     _buildDateField(
                       controller: _insuranceExpiryController,
-                      label: 'Insurance Expiry Date',
-                      labelText: 'Insurance Expiry Date',
+                      label: 'Insurance Expiry Date (Optional)',
+                      labelText: 'Insurance Expiry Date (Optional)',
                       hintText: 'Tap to select date',
                       icon: Icons.event,
                     ),
@@ -383,6 +397,7 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
                     _buildExtraImageUpload(
                       image: _insuranceImage,
                       isValid: _isInsuranceValid,
+                      label: 'Upload insurance document (optional)',
                       onImageSelected: (file) {
                         setState(() {
                           _insuranceImage = file;
@@ -395,8 +410,8 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
                     const SizedBox(height: 24),
                     _buildDateField(
                       controller: _fitnessExpiryController,
-                      label: 'Fitness Certificate Expiry Date',
-                      labelText: 'Fitness Certificate Expiry Date',
+                      label: 'Fitness Certificate Expiry Date (Optional)',
+                      labelText: 'Fitness Certificate Expiry Date (Optional)',
                       hintText: 'Tap to select date',
                       icon: Icons.event_available,
                     ),
@@ -404,6 +419,7 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
                     _buildExtraImageUpload(
                       image: _fitnessImage,
                       isValid: _fitnessImage != null,
+                      label: 'Upload fitness certificate (optional)',
                       onImageSelected: (file) {
                         setState(() => _fitnessImage = file);
                         FFAppState().fitnessCertificateImage = file;
@@ -485,12 +501,18 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
   Widget _buildExtraImageUpload({
     required FFUploadedFile? image,
     required bool isValid,
+    required String label,
     required Function(FFUploadedFile?) onImageSelected,
   }) {
     bool hasImage = (image?.bytes != null && image!.bytes!.isNotEmpty);
 
     return GestureDetector(
       onTap: () async {
+        if (hasImage) {
+          await DocumentImagePreview.show(context,
+              bytes: image.bytes, onRemove: () => onImageSelected(null));
+          return;
+        }
         final selectedMedia = await selectMediaWithSourceBottomSheet(
           context: context,
           allowPhoto: true,
@@ -545,7 +567,7 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      FFLocalizations.of(context).getText('upload0002'),
+                      label,
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
                         color: AppColors.greySlate,
@@ -1173,6 +1195,10 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
   Widget _buildPhotoUpload(bool hasImage) {
     return GestureDetector(
       onTap: () async {
+        if (hasImage) {
+          await DocumentImagePreview.show(context, bytes: _vehicleImage?.bytes);
+          return;
+        }
         final selectedMedia = await selectMediaWithSourceBottomSheet(
           context: context,
           allowPhoto: true,
@@ -1358,11 +1384,7 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
     bool isFormValid = hasVehicleType &&
         _makeController.text.isNotEmpty &&
         _modelController.text.isNotEmpty &&
-        hasImage &&
-        _insuranceImage != null &&
-        _insuranceExpiryController.text.trim().isNotEmpty &&
-        _fitnessImage != null &&
-        _fitnessExpiryController.text.trim().isNotEmpty;
+        hasImage;
 
     return Container(
       width: double.infinity,
@@ -1452,18 +1474,6 @@ class _VehicleImageWidgetState extends State<VehicleImageWidget>
                   } else if (!hasImage) {
                     _showSnackBar(
                         FFLocalizations.of(context).getText('veh0028'),
-                        isError: true);
-                  } else if (_insuranceImage == null) {
-                    _showSnackBar(
-                        FFLocalizations.of(context).getText('veh0030'),
-                        isError: true);
-                  } else if (_insuranceExpiryController.text.trim().isEmpty) {
-                    _showSnackBar('Please select insurance expiry date',
-                        isError: true);
-                  } else if (_fitnessImage == null ||
-                      _fitnessExpiryController.text.trim().isEmpty) {
-                    _showSnackBar(
-                        'Please upload fitness certificate and select expiry date',
                         isError: true);
                   }
                 },

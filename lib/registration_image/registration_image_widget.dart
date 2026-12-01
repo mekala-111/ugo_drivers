@@ -1,3 +1,4 @@
+import '/services/document_image_preview.dart';
 import '/constants/app_colors.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -340,7 +341,10 @@ class _RegistrationImageWidgetState extends State<RegistrationImageWidget>
           ),
           const SizedBox(height: 16),
           GestureDetector(
-            onTap: onTap,
+            onTap: hasImage
+                ? () => DocumentImagePreview.show(context,
+                    bytes: image?.bytes, url: imageUrl)
+                : onTap,
             child: Container(
               width: double.infinity,
               height: 180.0,
@@ -460,11 +464,18 @@ class _RegistrationImageWidgetState extends State<RegistrationImageWidget>
                       ),
                     ),
 
-                  if (hasImage && isValid)
-                    Center(
-                      child: CustomPaint(
-                        size: const Size(120, 120),
-                        painter: VerifiedStampPainter(),
+                  if (hasImage)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: TextButton.icon(
+                        onPressed: onTap,
+                        icon: const Icon(Icons.edit, size: 16),
+                        label: const Text('Replace'),
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                        ),
                       ),
                     ),
                   if (hasImage)

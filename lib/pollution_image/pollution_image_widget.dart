@@ -1,3 +1,4 @@
+import '/services/document_image_preview.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/upload_data.dart';
@@ -409,7 +410,10 @@ class _RCUploadWidgetState extends State<RCUploadWidget> {
                 ),
                 const SizedBox(height: 16),
                 GestureDetector(
-                  onTap: _pickPollutionPhoto,
+                  onTap: hasImage
+                      ? () => DocumentImagePreview.show(context,
+                          bytes: _pollutionImage?.bytes)
+                      : _pickPollutionPhoto,
                   child: Container(
                     width: double.infinity,
                     height: 220,

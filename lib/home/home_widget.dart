@@ -61,9 +61,9 @@ class _HomeWidgetState extends State<HomeWidget>
   late HomeController _controller;
 
   final GlobalKey<RideRequestOverlayState> _overlayKey =
-  GlobalKey<RideRequestOverlayState>();
+      GlobalKey<RideRequestOverlayState>();
   final GlobalKey<FlutterFlowGoogleMapState> _mapKey =
-  GlobalKey<FlutterFlowGoogleMapState>();
+      GlobalKey<FlutterFlowGoogleMapState>();
   final GlobalKey<ScaffoldState> scaffoldKey = GlobalKey<ScaffoldState>();
 
   bool _isIncentivePanelExpanded = false;
@@ -74,6 +74,9 @@ class _HomeWidgetState extends State<HomeWidget>
   String? _activeRouteKey;
   bool _bubbleVisible = false;
   String? _lastBubbleSyncKey;
+  bool _bubbleSyncInProgress = false;
+  bool _bubbleSyncPending = false;
+  bool _bubbleSyncPendingForce = false;
   bool _lastOnlineState = false;
   int _lastDriverProfileRefreshSeq = 0;
   DateTime? _lastCameraMoveTime;
@@ -94,7 +97,7 @@ class _HomeWidgetState extends State<HomeWidget>
   Circle? _routeDotCircle;
 
   final MethodChannel _bubbleChannel =
-  const MethodChannel('com.ugotaxi_rajkumar.driver/floating_bubble');
+      const MethodChannel('com.ugotaxi_rajkumar.driver/floating_bubble');
   static const Duration _circleFlushInterval = Duration(milliseconds: 120);
 
   @override
@@ -147,7 +150,7 @@ class _HomeWidgetState extends State<HomeWidget>
             normalized == 'awaiting_kyc') {
           title = 'Pending for verification';
           message =
-          'Waiting for admin approval. Your documents are under review.';
+              'Waiting for admin approval. Your documents are under review.';
         } else if (normalized == 'rejected' || normalized == 'declined') {
           title = 'Documents rejected';
           final reason = rejectionReason?.trim() ?? '';
@@ -187,7 +190,7 @@ class _HomeWidgetState extends State<HomeWidget>
               FilledButton(
                 onPressed: () => Navigator.of(ctx).pop(true),
                 style:
-                FilledButton.styleFrom(backgroundColor: AppColors.primary),
+                    FilledButton.styleFrom(backgroundColor: AppColors.primary),
                 child: const Text('Agree'),
               ),
             ],
@@ -228,7 +231,7 @@ class _HomeWidgetState extends State<HomeWidget>
                   await Geolocator.openAppSettings();
                 },
                 style:
-                FilledButton.styleFrom(backgroundColor: AppColors.primary),
+                    FilledButton.styleFrom(backgroundColor: AppColors.primary),
                 child: Text(
                     FFLocalizations.of(context).getText('drv_open_settings')),
               ),
@@ -310,7 +313,8 @@ class _HomeWidgetState extends State<HomeWidget>
           context: context,
           builder: (ctx) => AlertDialog(
             title: const Text('Account Inactive'),
-            content: const Text('Your account has been verified but is currently inactive. Please contact support to activate your profile and start earning.'),
+            content: const Text(
+                'Your account has been verified but is currently inactive. Please contact support to activate your profile and start earning.'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -323,8 +327,9 @@ class _HomeWidgetState extends State<HomeWidget>
       return;
     }
 
-    // 1. "all_uploaded": false -> Route to Documents Screen
-    if (!c.allDocumentsUploaded) {
+    // Start in the document uploader only when the server has no KYC files.
+    // A partial submission should stay on Home and show KYC pending.
+    if (!c.allDocumentsUploaded && !c.hasAnyDocumentsUploaded) {
       context.pushNamed(DocumentsScreen.routeName);
       return;
     }
@@ -532,11 +537,11 @@ class _HomeWidgetState extends State<HomeWidget>
         final lastCenter = _lastCameraCenter;
         final movedFarEnough = lastCenter == null ||
             Geolocator.distanceBetween(
-              lastCenter.latitude,
-              lastCenter.longitude,
-              currentLoc.latitude,
-              currentLoc.longitude,
-            ) >
+                  lastCenter.latitude,
+                  lastCenter.longitude,
+                  currentLoc.latitude,
+                  currentLoc.longitude,
+                ) >
                 10.0;
 
         if (movedFarEnough) {
@@ -580,41 +585,65 @@ class _HomeWidgetState extends State<HomeWidget>
     if (!mounted) return;
     if (kIsWeb || !Platform.isAndroid) return;
 
-    final appState = WidgetsBinding.instance.lifecycleState;
-    final inForeground =
-        appState == null || appState == AppLifecycleState.resumed;
-
-    final syncKey = '${_controller.isOnline}_$inForeground';
-    if (!force && _lastBubbleSyncKey == syncKey) {
+    // Lifecycle callbacks and online-state changes can overlap while channel
+    // calls are awaiting Android. Serialize them so two callers cannot both
+    // observe a stopped service and issue competing starts/suppression updates.
+    if (_bubbleSyncInProgress) {
+      _bubbleSyncPending = true;
+      _bubbleSyncPendingForce = _bubbleSyncPendingForce || force;
       return;
     }
-    _lastBubbleSyncKey = syncKey;
+    _bubbleSyncInProgress = true;
 
-    if (_controller.isOnline) {
-      final granted = await FloatingBubbleService.checkOverlayPermission();
-      if (granted) {
-        await RideNotificationService().hideOnlineNotification();
-        final running = await FloatingBubbleService.isBubbleServiceRunning();
-        if (!running) {
-          await FloatingBubbleService.startFloatingBubble(
-            overlaySuppressedInitially: inForeground,
-          );
+    var forceCurrentSync = force;
+    try {
+      do {
+        _bubbleSyncPending = false;
+        final forceThisPass = forceCurrentSync || _bubbleSyncPendingForce;
+        _bubbleSyncPendingForce = false;
+        if (!mounted) break;
+
+        final appState = WidgetsBinding.instance.lifecycleState;
+        final inForeground =
+            appState == null || appState == AppLifecycleState.resumed;
+
+        final syncKey = '${_controller.isOnline}_$inForeground';
+        if (!forceThisPass && _lastBubbleSyncKey == syncKey) {
+          forceCurrentSync = false;
+          continue;
         }
-        await FloatingBubbleService.setBubbleOverlaySuppressed(inForeground);
-        _bubbleVisible = true;
-      } else {
-        if (await FloatingBubbleService.isBubbleServiceRunning()) {
-          await FloatingBubbleService.stopFloatingBubble();
+        _lastBubbleSyncKey = syncKey;
+        forceCurrentSync = false;
+
+        if (_controller.isOnline) {
+          final granted = await FloatingBubbleService.checkOverlayPermission();
+          if (granted) {
+            await RideNotificationService().hideOnlineNotification();
+            final running = await FloatingBubbleService.isBubbleServiceRunning();
+            if (!running) {
+              await FloatingBubbleService.startFloatingBubble(
+                overlaySuppressedInitially: inForeground,
+              );
+            }
+            await FloatingBubbleService.setBubbleOverlaySuppressed(inForeground);
+            _bubbleVisible = true;
+          } else {
+            if (await FloatingBubbleService.isBubbleServiceRunning()) {
+              await FloatingBubbleService.stopFloatingBubble();
+            }
+            _bubbleVisible = false;
+            await RideNotificationService().showOnlineNotification();
+          }
+        } else {
+          await RideNotificationService().hideOnlineNotification();
+          if (await FloatingBubbleService.isBubbleServiceRunning()) {
+            await FloatingBubbleService.stopFloatingBubble();
+          }
+          _bubbleVisible = false;
         }
-        _bubbleVisible = false;
-        await RideNotificationService().showOnlineNotification();
-      }
-    } else {
-      await RideNotificationService().hideOnlineNotification();
-      if (await FloatingBubbleService.isBubbleServiceRunning()) {
-        await FloatingBubbleService.stopFloatingBubble();
-      }
-      _bubbleVisible = false;
+      } while (_bubbleSyncPending && mounted);
+    } finally {
+      _bubbleSyncInProgress = false;
     }
   }
 
@@ -720,7 +749,7 @@ class _HomeWidgetState extends State<HomeWidget>
 
     void process(Map<String, dynamic> rideData) {
       final status =
-      (rideData['ride_status'] ?? 'SEARCHING').toString().toUpperCase();
+          (rideData['ride_status'] ?? 'SEARCHING').toString().toUpperCase();
 
       // ✅ Driver gets rides only when online
       if (status == 'SEARCHING' && !_controller.isOnline) return;
@@ -744,8 +773,8 @@ class _HomeWidgetState extends State<HomeWidget>
         Provider.of<RideState>(context, listen: false).clearRide();
         final rideId = rideData['id'] != null
             ? (rideData['id'] is int
-            ? rideData['id'] as int
-            : int.tryParse(rideData['id'].toString()))
+                ? rideData['id'] as int
+                : int.tryParse(rideData['id'].toString()))
             : null;
         if (rideId != null) _overlayKey.currentState?.removeRideById(rideId);
         clearMap();
@@ -760,8 +789,7 @@ class _HomeWidgetState extends State<HomeWidget>
 
       // ✅ Defensive check: Don't set status to SEARCHING if we already declined this ride.
       // This prevents the bottom panels from disappearing/flickering for ignored rides.
-      if (status == 'SEARCHING' &&
-          FFAppState().isSessionDeclinedRide(rideId)) {
+      if (status == 'SEARCHING' && FFAppState().isSessionDeclinedRide(rideId)) {
         return;
       }
 
@@ -875,7 +903,8 @@ class _HomeWidgetState extends State<HomeWidget>
   }
 
   Future<void> _centerMapOnCurrentLocation() async {
-    final currentLoc = _controller.currentUserLocation;
+    final currentLoc = _controller.currentUserLocation ??
+        await _controller.refreshCurrentLocationForMap();
     if (currentLoc == null) return;
 
     final ctrl = await _model.googleMapsController.future;
@@ -924,9 +953,9 @@ class _HomeWidgetState extends State<HomeWidget>
   }
 
   Future<void> _driverAnimateCameraToBounds(
-      List<gmf.LatLng> points,
-      double paddingPx,
-      ) async {
+    List<gmf.LatLng> points,
+    double paddingPx,
+  ) async {
     final ctrl = await _model.googleMapsController.future;
     if (!mounted) return;
 
@@ -1285,24 +1314,24 @@ class _HomeWidgetState extends State<HomeWidget>
         final isOnline = c.isOnline;
 
         // Ensure "Account Inactive" logic perfectly follows the 4-step strict pipeline
-        final accountInactive = c.allDocumentsUploaded && c.isVerificationApproved && !c.isAccountActive;
+        final accountInactive = c.allDocumentsUploaded &&
+            c.isVerificationApproved &&
+            !c.isAccountActive;
 
         final canShowInteractiveToggle =
             !accountInactive; // Always show the ON/OFF toggle unless account is inactive.
-            // (toggle will be greyed/disabled while !isDataLoaded via OnlineToggle's canInteract)
+        // (toggle will be greyed/disabled while !isDataLoaded via OnlineToggle's canInteract)
         final isRideLocked = c.isActiveRideBlockingOffline;
         // Only hide panels while a ride is actively running.
         final shouldShowPanels = !c.isActiveRideBlockingOffline;
         final hasIncomingRequest =
             c.currentRideStatus.trim().toUpperCase() == 'SEARCHING';
-        final showIncentivePanel =
-            shouldShowPanels &&
-                !_suppressIncentiveForPostRide &&
-                !hasIncomingRequest;
-        final showSummaryPanel =
-            shouldShowPanels &&
-                !_suppressIncentiveForPostRide &&
-                !hasIncomingRequest;
+        final showIncentivePanel = shouldShowPanels &&
+            !_suppressIncentiveForPostRide &&
+            !hasIncomingRequest;
+        final showSummaryPanel = shouldShowPanels &&
+            !_suppressIncentiveForPostRide &&
+            !hasIncomingRequest;
         // Use fallback location when unavailable - avoid blocking home screen
         final userLocation = c.currentUserLocation ??
             const LatLng(17.3850, 78.4867); // Default: Hyderabad
@@ -1354,7 +1383,7 @@ class _HomeWidgetState extends State<HomeWidget>
                       accountInactive: accountInactive,
                       isRideLocked: isRideLocked,
                       preventGoingOffline:
-                      c.isActiveRideBlockingOffline && isOnline,
+                          c.isActiveRideBlockingOffline && isOnline,
                       screenWidth: screenWidth,
                       isSmallScreen: isSmallScreen,
                       notificationCount: c.notificationUnreadCount,
@@ -1362,45 +1391,41 @@ class _HomeWidgetState extends State<HomeWidget>
                     Expanded(
                       child: Stack(
                         children: [
-                          // Map kept mounted when offline (hidden) to avoid GlobalKey/Completer
-                          // reuse issues when toggling online; markers/polylines need _mapKey.
-                          Opacity(
-                            opacity: isOnline ? 1.0 : 0.0,
-                            child: IgnorePointer(
-                              ignoring: !isOnline,
-                              child: RideMapContainer(
-                                mapKey: _mapKey,
-                                controller: _model.googleMapsController,
-                                initialLocation:
-                                c.currentUserLocation ?? userLocation,
-                                onCameraIdle: (latLng) =>
-                                _model.googleMapsCenter = latLng,
-                                mapCenter: c.currentUserLocation,
-                                availableDriversCount: c.availableDriversCount,
-                                showDriversPanel: shouldShowPanels,
-                                onMapPrimaryAction: _onMapPrimaryActionLikeUser,
-                                // Inject custom driver marker
-                                markers: (c.currentUserLocation != null &&
-                                    isOnline)
-                                    ? [
-                                  FlutterFlowMarker(
-                                      'driver_current_location',
-                                      c.currentUserLocation!,
-                                      null,
-                                      null,
-                                      null, // image
-                                      const MarkerIcon(
-                                        icon: Icons.navigation,
-                                        color: Colors.white,
-                                        backgroundColor: Colors.orange,
-                                        borderColor: Colors.white,
-                                        size: 20.0,
-                                      ))
-                                ]
-                                    : [],
-                              ),
+                          // GoogleMap is an Android platform view. Avoid wrapping it in
+                          // Opacity/IgnorePointer because those wrappers can leave the
+                          // native map surface blank on some devices.
+                          if (isOnline)
+                            RideMapContainer(
+                              mapKey: _mapKey,
+                              controller: _model.googleMapsController,
+                              initialLocation:
+                                  c.currentUserLocation ?? userLocation,
+                              onCameraIdle: (latLng) =>
+                                  _model.googleMapsCenter = latLng,
+                              mapCenter: c.currentUserLocation,
+                              availableDriversCount: c.availableDriversCount,
+                              showDriversPanel: shouldShowPanels,
+                              onMapPrimaryAction: _onMapPrimaryActionLikeUser,
+                              // Inject custom driver marker
+                              markers:
+                                  (c.currentUserLocation != null && isOnline)
+                                      ? [
+                                          FlutterFlowMarker(
+                                              'driver_current_location',
+                                              c.currentUserLocation!,
+                                              null,
+                                              null,
+                                              null, // image
+                                              const MarkerIcon(
+                                                icon: Icons.navigation,
+                                                color: Colors.white,
+                                                backgroundColor: Colors.orange,
+                                                borderColor: Colors.white,
+                                                size: 20.0,
+                                              ))
+                                        ]
+                                      : [],
                             ),
-                          ),
                           if (!isOnline)
                             OfflineDashboard(
                               driverName: c.driverName,
@@ -1412,6 +1437,9 @@ class _HomeWidgetState extends State<HomeWidget>
                               accountInactive: accountInactive,
                               documentsIncomplete: c.kycDocStatusFromApi &&
                                   !c.allDocumentsUploaded,
+                              hasAnyDocumentsUploaded:
+                                  c.hasAnyDocumentsUploaded,
+                              missingDocuments: c.missingRequiredDocuments,
                               onGoOnline: () => c.toggleOnlineStatus(),
                               onOpenDocuments: () async {
                                 await Navigator.push<void>(
@@ -1424,7 +1452,8 @@ class _HomeWidgetState extends State<HomeWidget>
                                 await _controller.refreshDriverProfile();
                                 if (!mounted) return;
                                 if (_controller.kycDocStatusFromApi &&
-                                    !_controller.allDocumentsUploaded) {
+                                    !_controller.allDocumentsUploaded &&
+                                    !_controller.hasAnyDocumentsUploaded) {
                                   context.goNamed(DocumentsScreen.routeName);
                                 }
                               },
@@ -1434,11 +1463,11 @@ class _HomeWidgetState extends State<HomeWidget>
                             onRideComplete: _onRideComplete,
                             onGhostRideCleared: _onRideComplete,
                             driverLocation:
-                            c.currentUserLocation ?? userLocation,
+                                c.currentUserLocation ?? userLocation,
                             onPostRideIncentiveSuppress: (suppress) {
                               if (!mounted) return;
                               setState(() =>
-                              _suppressIncentiveForPostRide = suppress);
+                                  _suppressIncentiveForPostRide = suppress);
                             },
                           ),
                           if (showSummaryPanel)
@@ -1475,17 +1504,17 @@ class _HomeWidgetState extends State<HomeWidget>
                                         if (showIncentivePanel)
                                           IncentivePanel(
                                             isExpanded:
-                                            _isIncentivePanelExpanded,
+                                                _isIncentivePanelExpanded,
                                             isLoadingIncentives:
-                                            c.isLoadingIncentives,
+                                                c.isLoadingIncentives,
                                             incentiveTiers: c.incentiveTiers,
                                             totalIncentiveEarned:
-                                            c.totalIncentiveEarned,
+                                                c.totalIncentiveEarned,
                                             potentialBonusTotal:
-                                            c.incentivePotentialBonus,
+                                                c.incentivePotentialBonus,
                                             onTap: () => setState(() =>
-                                            _isIncentivePanelExpanded =
-                                            !_isIncentivePanelExpanded),
+                                                _isIncentivePanelExpanded =
+                                                    !_isIncentivePanelExpanded),
                                             screenWidth: screenWidth,
                                             isSmallScreen: isSmallScreen,
                                           ),
@@ -1531,7 +1560,7 @@ class _HomeWidgetState extends State<HomeWidget>
     final remoteConfig = FirebaseRemoteConfigService();
     await remoteConfig.ensureInitialized();
     final isMandatory =
-    remoteConfig.getBool('is_update_mandatory', defaultValue: false);
+        remoteConfig.getBool('is_update_mandatory', defaultValue: false);
 
     // Complete any previously downloaded flexible update first.
     await InAppUpdateService().checkRemainingUpdate();

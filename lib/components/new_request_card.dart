@@ -10,7 +10,6 @@ import '../home/ride_request_model.dart';
 
 class NewRequestCard extends StatefulWidget {
   final RideRequest ride;
-  final int remainingTime;
   final VoidCallback? onAccept;
   final VoidCallback? onDecline;
   final LatLng? driverLocation;
@@ -19,7 +18,6 @@ class NewRequestCard extends StatefulWidget {
   const NewRequestCard({
     super.key,
     required this.ride,
-    required this.remainingTime,
     this.onAccept,
     this.onDecline,
     this.driverLocation,
@@ -79,7 +77,6 @@ class _NewRequestCardState extends State<NewRequestCard> {
   int? _distancesRideId;
   LatLng? _driverSnapForRoadKm;
   Future<double?>? _pickupRoadFuture;
-  Future<double?>? _dropRoadFuture;
 
   void _syncRoadDistanceFutures() {
     final ride = widget.ride;
@@ -87,7 +84,6 @@ class _NewRequestCardState extends State<NewRequestCard> {
       _distancesRideId = ride.id;
       _driverSnapForRoadKm = null;
       _pickupRoadFuture = null;
-      _dropRoadFuture = null;
     }
     if (_driverSnapForRoadKm == null && widget.driverLocation != null) {
       _driverSnapForRoadKm = widget.driverLocation;
@@ -102,18 +98,6 @@ class _NewRequestCardState extends State<NewRequestCard> {
         originLng: d.longitude,
         destLat: ride.pickupLat,
         destLng: ride.pickupLng,
-      );
-    }
-    if (_dropRoadFuture == null &&
-        ride.pickupLat != 0 &&
-        ride.pickupLng != 0 &&
-        ride.dropLat != 0 &&
-        ride.dropLng != 0) {
-      _dropRoadFuture = RouteDistanceService().getDrivingDistanceKm(
-        originLat: ride.pickupLat,
-        originLng: ride.pickupLng,
-        destLat: ride.dropLat,
-        destLng: ride.dropLng,
       );
     }
   }
@@ -131,13 +115,8 @@ class _NewRequestCardState extends State<NewRequestCard> {
     final gapSm = MediaQuery.sizeOf(context).height * 0.012;
     final gapMd = MediaQuery.sizeOf(context).height * 0.018;
 
-    // Rapido-style: last 10s of the 30s offer window feels urgent.
-    final urgent = widget.remainingTime <= 10 && widget.remainingTime > 0;
-    final headerBg = urgent
-        ? const Color(0xFFE53935)
-        : (isPro ? const Color(0xFFE3CA43) : const Color(0xFF4CAF50));
-    final headerFg =
-        urgent ? Colors.white : (isPro ? Colors.black : Colors.white);
+    final headerBg = isPro ? const Color(0xFFE3CA43) : const Color(0xFF4CAF50);
+    final headerFg = isPro ? Colors.black : Colors.white;
 
     final header = Container(
       padding: EdgeInsets.symmetric(
@@ -148,15 +127,12 @@ class _NewRequestCardState extends State<NewRequestCard> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-              urgent
-                  ? (isPro ? 'PRO — HURRY' : 'EXPIRING SOON')
-                  : (isPro ? 'NEW PRO REQUEST' : 'NEW REQUEST'),
+          Text(isPro ? 'NEW PRO REQUEST' : 'NEW REQUEST',
               style: TextStyle(
                   color: headerFg,
                   fontWeight: FontWeight.bold,
                   fontSize: Responsive.fontSize(context, 16))),
-          Text('${widget.remainingTime}s',
+          Text('WAITING',
               style: TextStyle(
                   color: headerFg,
                   fontWeight: FontWeight.bold,
@@ -490,72 +466,17 @@ class _NewRequestCardState extends State<NewRequestCard> {
     String label,
     RideRequest ride,
   ) {
-    // Trip leg only: pickup → drop (not driver → drop).
-    if (ride.pickupLat == 0 ||
-        ride.pickupLng == 0 ||
-        ride.dropLat == 0 ||
-        ride.dropLng == 0) {
-      return _buildDistanceInfo(
-          context, label, NewRequestCard._formatDistance(null),
-          alignRight: true);
-    }
-
-    final dropFut = _dropRoadFuture;
-    if (dropFut == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(label,
-              style: TextStyle(
-                  color: Colors.grey[400],
-                  fontSize: Responsive.fontSize(context, 12))),
-          SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: NewRequestCard.ugoBlue.withValues(alpha: 0.5),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return FutureBuilder<double?>(
-      future: dropFut,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(label,
-                  style: TextStyle(
-                      color: Colors.grey[400],
-                      fontSize: Responsive.fontSize(context, 12))),
-              SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: NewRequestCard.ugoBlue.withValues(alpha: 0.5),
-                ),
-              ),
-            ],
-          );
-        }
-
-        double? km = snapshot.data;
-        if (km == null || km == 0) {
-          km = NewRequestCard._dropDistanceKm(ride);
-        }
-
-        return _buildDistanceInfo(
-          context,
-          label,
-          NewRequestCard._formatDistance(km),
-          alignRight: true,
-        );
-      },
+    // Use the canonical server estimate shown to the rider so both apps report
+    // the same pickup-to-drop distance. Fall back to straight-line only for old
+    // ride payloads that predate ride_distance_km.
+    final km = (ride.distance != null && ride.distance! > 0)
+        ? ride.distance
+        : NewRequestCard._dropDistanceKm(ride);
+    return _buildDistanceInfo(
+      context,
+      label,
+      NewRequestCard._formatDistance(km),
+      alignRight: true,
     );
   }
 

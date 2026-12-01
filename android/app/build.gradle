@@ -72,6 +72,19 @@ android {
         manifestPlaceholders += [MAPS_API_KEY: mapsApiKey ?: ""]
     }
 
+    flavorDimensions "environment"
+    productFlavors {
+        live {
+            dimension "environment"
+            applicationId "com.ugotaxi_rajkumar.driver"
+        }
+        staging {
+            dimension "environment"
+            applicationId "com.ugotaxi_rajkumar.driver.test"
+            versionCode 4027
+        }
+    }
+
     bundle {
         language {
             enableSplit = true
@@ -96,6 +109,8 @@ android {
     }
 
     buildTypes {
+        debug {
+        }
         release {
             minifyEnabled true
             shrinkResources true

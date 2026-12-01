@@ -149,13 +149,16 @@ class DriverSignupSubmitService {
     }
 
     final apiResult = await CreateDriverCall.call(
-      profileimage: FFAppState().profilePhoto,
+      // The TEST signup endpoint currently rejects profile_image on account
+      // creation. Upload it through the authenticated driver update endpoint
+      // after signup returns the new driver's ID and access token.
+      profileimage: null,
       licenseimage: FFAppState().imageLicense,
       licenseFrontImage: FFAppState().licenseFrontImage,
       licenseBackImage: FFAppState().licenseBackImage,
       aadhaarimage: FFAppState().aadharImage,
       aadhaarFrontImage: FFAppState().aadhaarFrontImage,
-      aadhaarBackImage: FFAppState().aadhaarBackImage,
+      aadhaarBackImage: null,
       panimage: FFAppState().panImage,
       rcFrontImage: FFAppState().rcFrontImage,
       rcBackImage: FFAppState().rcBackImage,
@@ -231,6 +234,24 @@ class DriverSignupSubmitService {
       }
 
       if (accessToken != null && accessToken.isNotEmpty && driverId > 0) {
+        if (apiResult.statusCode == 201 && FFAppState().profilePhoto != null) {
+          final profileUpload = await UpdateDriverCall.call(
+            id: driverId,
+            token: accessToken,
+            profileimage: FFAppState().profilePhoto,
+          );
+          if (!profileUpload.succeeded && kDebugMode) {
+            debugPrint(
+              'Driver profile photo upload failed after signup '
+              '(HTTP ${profileUpload.statusCode}).',
+            );
+          } else if (profileUpload.succeeded) {
+            FFAppState().profilePhoto = null;
+            FFAppState().profilePhotoBase64 = '';
+            FFAppState().profilePhotoPendingUpload = false;
+          }
+        }
+
         lastLoginTime = DateTime.now();
         FFAppState().update(() {
           FFAppState().isLoggedIn = true;
@@ -256,6 +277,21 @@ class DriverSignupSubmitService {
     final statusCode = apiResult.statusCode;
     final errorMsg =
         getJsonField(apiResult.jsonBody, r'''$.message''').toString();
+
+    if (errorMsg.contains('"driver" is not allowed')) {
+      return 'The TEST API rejected the registration field "driver" '
+          '(HTTP 400). This is a request validation issue, not a block on '
+          'your driver account. No driver account was created. The TEST route '
+          'accepts this field in a basic request, so the complete app payload '
+          'needs review.';
+    }
+    if (errorMsg.contains('"profile_image" is not allowed')) {
+      return 'The TEST API rejected the registration field "profile_image" '
+          '(HTTP 400). This is a request validation issue, not a block on '
+          'your driver account. No driver account was created. The TEST route '
+          'accepts profile photos after signup, so the complete app payload '
+          'needs review.';
+    }
 
     if (statusCode == 409) {
       final loginRes = await LoginCall.call(

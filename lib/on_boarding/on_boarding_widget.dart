@@ -103,8 +103,7 @@ class _OnBoardingWidgetState extends State<OnBoardingWidget> {
         _isDocumentUploaded(FFAppState().licenseFrontImage) ||
         _isDocumentUploaded(FFAppState().licenseBackImage);
     final hasAadhaar = _isDocumentUploaded(FFAppState().aadharImage) ||
-        _isDocumentUploaded(FFAppState().aadhaarFrontImage) ||
-        _isDocumentUploaded(FFAppState().aadhaarBackImage);
+        _isDocumentUploaded(FFAppState().aadhaarFrontImage);
     final hasRC = _isDocumentUploaded(FFAppState().registrationImage) ||
         _isDocumentUploaded(FFAppState().rcFrontImage) ||
         _isDocumentUploaded(FFAppState().rcBackImage);
@@ -691,7 +690,7 @@ class _OnBoardingWidgetState extends State<OnBoardingWidget> {
         licenseBackImage: FFAppState().licenseBackImage,
         aadhaarimage: FFAppState().aadharImage,
         aadhaarFrontImage: FFAppState().aadhaarFrontImage,
-        aadhaarBackImage: FFAppState().aadhaarBackImage,
+        aadhaarBackImage: null,
         panimage: FFAppState().panImage,
         rcFrontImage: FFAppState().rcFrontImage,
         rcBackImage: FFAppState().rcBackImage,

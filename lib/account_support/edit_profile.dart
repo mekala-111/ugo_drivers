@@ -1,3 +1,4 @@
+import '/services/document_image_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '/backend/api_requests/api_calls.dart';
@@ -102,7 +103,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
                   // PROFILE IMAGE
                   GestureDetector(
-                    onTap: pickImage,
+                    onTap: profileImage?.bytes != null || _profileImageUrl != null
+                        ? () => DocumentImagePreview.show(context,
+                            bytes: profileImage?.bytes, url: _profileImageUrl)
+                        : pickImage,
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
@@ -129,14 +133,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         Positioned(
                           bottom: 0,
                           right: 0,
-                          child: Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: const BoxDecoration(
-                              color: brandPrimary,
-                              shape: BoxShape.circle,
+                          child: GestureDetector(
+                            onTap: pickImage,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: const BoxDecoration(
+                                color: brandPrimary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.edit,
+                                  size: 16, color: Colors.white),
                             ),
-                            child: const Icon(Icons.edit,
-                                size: 16, color: Colors.white),
                           ),
                         )
                       ],

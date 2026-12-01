@@ -1,3 +1,4 @@
+import '/services/document_image_preview.dart';
 import '/constants/app_colors.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -151,13 +152,12 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
     );
   }
 
-  // 🔥 CAMERA ONLY - Fraud Prevention
-  Future<void> _takeCameraPhoto() async {
+  Future<void> _pickProfilePhoto(ImageSource source) async {
     try {
       final XFile? photo = await _picker.pickImage(
-        source: ImageSource.camera,
+        source: source,
         imageQuality: 85,
-        preferredCameraDevice: CameraDevice.front, // Force front camera
+        preferredCameraDevice: CameraDevice.front,
         maxWidth: 1024,
         maxHeight: 1024,
       );
@@ -177,22 +177,23 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
 
         // Save to FFAppState (bytes + Base64)
         FFAppState().profilePhoto = _profilePhoto;
+        FFAppState().profilePhotoPendingUpload = true;
 
         // Convert to Base64 for persistence
         String base64Image = base64Encode(bytes);
         FFAppState().profilePhotoBase64 = base64Image;
         FFAppState().update(() {});
 
-        debugPrint('✅ Camera photo saved to FFAppState');
+        debugPrint('✅ Profile photo saved to FFAppState');
         debugPrint('   Bytes: ${bytes.length}');
         debugPrint('   Base64: ${base64Image.length} chars');
 
         _showSnackBar(FFLocalizations.of(context).getText('face0001'));
       } else {
-        debugPrint('❌ Camera cancelled by user');
+        debugPrint('Profile photo selection cancelled');
       }
     } catch (e) {
-      debugPrint('❌ Camera error: $e');
+      debugPrint('Profile photo selection error: $e');
       _showSnackBar(
         FFLocalizations.of(context)
             .getText('face0002')
@@ -201,6 +202,10 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
       );
     }
   }
+
+  Future<void> _takeCameraPhoto() => _pickProfilePhoto(ImageSource.camera);
+
+  Future<void> _chooseGalleryPhoto() => _pickProfilePhoto(ImageSource.gallery);
 
   @override
   Widget build(BuildContext context) {
@@ -478,7 +483,11 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
                         child: Column(
                           children: [
                             GestureDetector(
-                              onTap: _takeCameraPhoto,
+                              onTap: hasImage
+                                  ? () => DocumentImagePreview.show(context,
+                                      bytes: _profilePhoto?.bytes,
+                                      url: _profilePhotoUrl)
+                                  : _takeCameraPhoto,
                               child: Container(
                                 width: 240,
                                 height: 240,
@@ -638,15 +647,6 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
                                                 ),
                                     ),
 
-                                    // VERIFIED STAMP
-                                    if (hasImage && _isProfilePhotoValid)
-                                      Center(
-                                        child: CustomPaint(
-                                          size: const Size(100, 100),
-                                          painter: VerifiedStampPainter(),
-                                        ),
-                                      ),
-
                                     // Remove button
                                     if (hasImage)
                                       Positioned(
@@ -669,6 +669,9 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
                                             FFAppState().profilePhotoUrl = '';
                                             FFAppState().profilePhotoBase64 =
                                                 '';
+                                            FFAppState()
+                                                    .profilePhotoPendingUpload =
+                                                false;
                                             FFAppState().update(() {});
 
                                             debugPrint(
@@ -711,14 +714,10 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(
-                                      _isProfilePhotoValid
-                                          ? Icons.check_circle
-                                          : Icons.info_outline,
+                                    const Icon(
+                                      Icons.info_outline,
                                       size: 16,
-                                      color: _isProfilePhotoValid
-                                          ? Colors.green
-                                          : Colors.orange,
+                                      color: Colors.orange,
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
@@ -727,11 +726,9 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
                                               .getText('face0017')
                                           : FFLocalizations.of(context)
                                               .getText('face0018'),
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         fontSize: 14,
-                                        color: _isProfilePhotoValid
-                                            ? Colors.green
-                                            : Colors.orange,
+                                        color: Colors.orange,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -747,22 +744,46 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
 
                     // Take Photo Button (if no image)
                     if (!hasImage)
-                      FFButtonWidget(
-                        onPressed: _takeCameraPhoto,
-                        text: FFLocalizations.of(context).getText('face0020'),
-                        icon: const Icon(Icons.camera_front, size: 20),
-                        options: FFButtonOptions(
-                          width: double.infinity,
-                          height: 56.0,
-                          color: AppColors.registrationOrange,
-                          textStyle: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                      Column(
+                        children: [
+                          FFButtonWidget(
+                            onPressed: _takeCameraPhoto,
+                            text:
+                                FFLocalizations.of(context).getText('face0020'),
+                            icon: const Icon(Icons.camera_front, size: 20),
+                            options: FFButtonOptions(
+                              width: double.infinity,
+                              height: 56.0,
+                              color: AppColors.registrationOrange,
+                              textStyle: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              elevation: 4.0,
+                              borderRadius: BorderRadius.circular(28.0),
+                            ),
                           ),
-                          elevation: 4.0,
-                          borderRadius: BorderRadius.circular(28.0),
-                        ),
+                          const SizedBox(height: 12),
+                          FFButtonWidget(
+                            onPressed: _chooseGalleryPhoto,
+                            text: 'Choose from Gallery',
+                            icon: const Icon(Icons.photo_library_outlined,
+                                size: 20),
+                            options: FFButtonOptions(
+                              width: double.infinity,
+                              height: 56.0,
+                              color: Colors.white,
+                              textStyle: const TextStyle(
+                                color: AppColors.registrationOrange,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              elevation: 1.0,
+                              borderRadius: BorderRadius.circular(28.0),
+                            ),
+                          ),
+                        ],
                       ),
 
                     // Continue Button (if image exists)
@@ -824,11 +845,11 @@ class _FaceVerifyWidgetState extends State<FaceVerifyWidget>
                           ),
                           const SizedBox(height: 12),
                           TextButton.icon(
-                            onPressed: _takeCameraPhoto,
-                            icon: const Icon(Icons.refresh,
+                            onPressed: _chooseGalleryPhoto,
+                            icon: const Icon(Icons.photo_library_outlined,
                                 color: AppColors.registrationOrange),
                             label: Text(
-                              FFLocalizations.of(context).getText('face0023'),
+                              'Choose another photo',
                               style: const TextStyle(
                                 color: AppColors.registrationOrange,
                                 fontWeight: FontWeight.w600,

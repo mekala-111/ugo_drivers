@@ -1,3 +1,4 @@
+import '/services/document_image_preview.dart';
 import '/constants/app_colors.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -150,13 +151,12 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
     );
   }
 
-  // 🔥 CAMERA ONLY - Fraud Prevention
-  Future<void> _takeCameraPhoto() async {
+  Future<void> _pickProfilePhoto(ImageSource source) async {
     try {
       final XFile? photo = await _picker.pickImage(
-        source: ImageSource.camera,
+        source: source,
         imageQuality: 85,
-        preferredCameraDevice: CameraDevice.front, // Force front camera
+        preferredCameraDevice: CameraDevice.front,
         maxWidth: 1024,
         maxHeight: 1024,
       );
@@ -176,25 +176,31 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
 
         // Save to FFAppState (bytes + Base64)
         FFAppState().profilePhoto = _profilePhoto;
+        FFAppState().profilePhotoPendingUpload = true;
 
         // Convert to Base64 for persistence
         String base64Image = base64Encode(bytes);
         FFAppState().profilePhotoBase64 = base64Image;
         FFAppState().update(() {});
 
-        debugPrint('✅ Camera photo saved to FFAppState');
+        debugPrint('✅ Profile photo saved to FFAppState');
         debugPrint('   Bytes: ${bytes.length}');
         debugPrint('   Base64: ${base64Image.length} chars');
 
         _showSnackBar('Profile photo captured!');
       } else {
-        debugPrint('❌ Camera cancelled by user');
+        debugPrint('Profile photo selection cancelled');
       }
     } catch (e) {
-      debugPrint('❌ Camera error: $e');
-      _showSnackBar('Camera error: ${e.toString()}', isError: true);
+      debugPrint('Profile photo selection error: $e');
+      _showSnackBar('Could not select that photo: ${e.toString()}',
+          isError: true);
     }
   }
+
+  Future<void> _takeCameraPhoto() => _pickProfilePhoto(ImageSource.camera);
+
+  Future<void> _chooseGalleryPhoto() => _pickProfilePhoto(ImageSource.gallery);
 
   @override
   Widget build(BuildContext context) {
@@ -322,7 +328,7 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                                         ),
                                         SizedBox(width: 4),
                                         Text(
-                                          'Live camera only - Fraud prevention',
+                                          'Camera or gallery photo',
                                           style: TextStyle(
                                             fontSize: 12,
                                             color: Colors.green,
@@ -381,7 +387,7 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'For fraud prevention, you must take a live photo using your camera. Gallery photos are not allowed.',
+                                  'Choose a clear profile photo from your camera or gallery.',
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: Colors.green[800],
@@ -439,7 +445,7 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                           _buildGuideline('Neutral expression with eyes open'),
                           _buildGuideline('Avoid blurry or low-quality images'),
                           _buildGuideline(
-                              '🔒 Live photo required - No saved photos allowed'),
+                              'You can take a photo now or choose one from your gallery'),
                         ],
                       ),
                     ),
@@ -466,7 +472,11 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                         child: Column(
                           children: [
                             GestureDetector(
-                              onTap: _takeCameraPhoto,
+                              onTap: hasImage
+                                  ? () => DocumentImagePreview.show(context,
+                                      bytes: _profilePhoto?.bytes,
+                                      url: _profilePhotoUrl)
+                                  : _takeCameraPhoto,
                               child: Container(
                                 width: 240,
                                 height: 240,
@@ -606,7 +616,7 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                                                       ),
                                                       const SizedBox(height: 4),
                                                       Text(
-                                                        'Live camera only',
+                                                        'Camera or gallery',
                                                         style: TextStyle(
                                                           fontSize: 14,
                                                           color:
@@ -619,15 +629,6 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                                                   ),
                                                 ),
                                     ),
-
-                                    // VERIFIED STAMP
-                                    if (hasImage && _isProfilePhotoValid)
-                                      Center(
-                                        child: CustomPaint(
-                                          size: const Size(100, 100),
-                                          painter: VerifiedStampPainter(),
-                                        ),
-                                      ),
 
                                     // Remove button
                                     if (hasImage)
@@ -651,6 +652,9 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                                             FFAppState().profilePhotoUrl = '';
                                             FFAppState().profilePhotoBase64 =
                                                 '';
+                                            FFAppState()
+                                                    .profilePhotoPendingUpload =
+                                                false;
                                             FFAppState().update(() {});
 
                                             debugPrint(
@@ -692,25 +696,17 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(
-                                      _isProfilePhotoValid
-                                          ? Icons.check_circle
-                                          : Icons.info_outline,
+                                    const Icon(
+                                      Icons.info_outline,
                                       size: 16,
-                                      color: _isProfilePhotoValid
-                                          ? Colors.green
-                                          : Colors.orange,
+                                      color: Colors.orange,
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
-                                      _isProfilePhotoValid
-                                          ? '✓ Photo verified'
-                                          : 'Photo captured',
-                                      style: TextStyle(
+                                      'Photo saved — submit for KYC review',
+                                      style: const TextStyle(
                                         fontSize: 14,
-                                        color: _isProfilePhotoValid
-                                            ? Colors.green
-                                            : Colors.orange,
+                                        color: Colors.orange,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -726,22 +722,45 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
 
                     // Take Photo Button (if no image)
                     if (!hasImage)
-                      FFButtonWidget(
-                        onPressed: _takeCameraPhoto,
-                        text: 'Open Camera',
-                        icon: const Icon(Icons.camera_front, size: 20),
-                        options: FFButtonOptions(
-                          width: double.infinity,
-                          height: 56.0,
-                          color: AppColors.registrationOrange,
-                          textStyle: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                      Column(
+                        children: [
+                          FFButtonWidget(
+                            onPressed: _takeCameraPhoto,
+                            text: 'Open Camera',
+                            icon: const Icon(Icons.camera_front, size: 20),
+                            options: FFButtonOptions(
+                              width: double.infinity,
+                              height: 56.0,
+                              color: AppColors.registrationOrange,
+                              textStyle: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              elevation: 4.0,
+                              borderRadius: BorderRadius.circular(28.0),
+                            ),
                           ),
-                          elevation: 4.0,
-                          borderRadius: BorderRadius.circular(28.0),
-                        ),
+                          const SizedBox(height: 12),
+                          FFButtonWidget(
+                            onPressed: _chooseGalleryPhoto,
+                            text: 'Choose from Gallery',
+                            icon: const Icon(Icons.photo_library_outlined,
+                                size: 20),
+                            options: FFButtonOptions(
+                              width: double.infinity,
+                              height: 56.0,
+                              color: Colors.white,
+                              textStyle: const TextStyle(
+                                color: AppColors.registrationOrange,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              elevation: 1.0,
+                              borderRadius: BorderRadius.circular(28.0),
+                            ),
+                          ),
+                        ],
                       ),
 
                     // Continue Button (if image exists)
@@ -778,7 +797,7 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                                   '   Base64: ${FFAppState().profilePhotoBase64.length} chars');
 
                               _showSnackBar(
-                                  'Profile photo saved successfully!');
+                                  'Photo saved in the app. Tap Update Documents to submit it for KYC review.');
 
                               // Navigate back
                               await Future.delayed(
@@ -802,11 +821,11 @@ class _FaceVerifyUpdateWidgetState extends State<FaceVerifyUpdateWidget>
                           ),
                           const SizedBox(height: 12),
                           TextButton.icon(
-                            onPressed: _takeCameraPhoto,
-                            icon: const Icon(Icons.refresh,
+                            onPressed: _chooseGalleryPhoto,
+                            icon: const Icon(Icons.photo_library_outlined,
                                 color: AppColors.registrationOrange),
                             label: const Text(
-                              'Retake Photo',
+                              'Choose another photo',
                               style: TextStyle(
                                 color: AppColors.registrationOrange,
                                 fontWeight: FontWeight.w600,

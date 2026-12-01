@@ -1,0 +1,191 @@
+{
+  "project_info": {
+    "project_number": "1002601441010",
+    "project_id": "ugo-user-8ff52",
+    "storage_bucket": "ugo-user-8ff52.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1002601441010:android:0bbe7c13835daac7bc926b",
+        "android_client_info": {
+          "package_name": "com.ugotaxi_rajkumar.driver.test"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1002601441010-7rjvdfbn9jtrvpuupu0frg9hisqoqvrg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ugotaxi_rajkumar.driver.test",
+            "certificate_hash": "1f17efcbaff9e25de3df3f8dcaef6d2da5680414"
+          }
+        },
+        {
+          "client_id": "1002601441010-fs0vsrume524bpku4hdol1jht54dgnnm.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ugotaxi_rajkumar.driver.test",
+            "certificate_hash": "4c2e1385fdf58a74dd1d0991cbed73ba6c73a275"
+          }
+        },
+        {
+          "client_id": "1002601441010-vsi251fergrhuimsd2573p3ugfcgnts5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ugotaxi_rajkumar.driver.test",
+            "certificate_hash": "cc8a38ae000901a2b1611506862f2cc185149ed0"
+          }
+        },
+        {
+          "client_id": "1002601441010-o6s301bgj6hrir1g0t21fmkjim8fempq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAeoPKCQqfkDdE-HFXsn0wvOB31uIZiYhg"
+        },
+        {
+          "current_key": "AIzaSyA29RG-kmbZmXU6BxF2Uo2qqR3_Jr84ltU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1002601441010-o6s301bgj6hrir1g0t21fmkjim8fempq.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "1002601441010-44bjb08tu28lqlaluuj8pntjsardis9q.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.mycompany.ugocabs"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1002601441010:android:0bbe7c13835daac7bc926b",
+        "android_client_info": {
+          "package_name": "com.ugotaxi_rajkumar.driver"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1002601441010-7rjvdfbn9jtrvpuupu0frg9hisqoqvrg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ugotaxi_rajkumar.driver",
+            "certificate_hash": "1f17efcbaff9e25de3df3f8dcaef6d2da5680414"
+          }
+        },
+        {
+          "client_id": "1002601441010-fs0vsrume524bpku4hdol1jht54dgnnm.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ugotaxi_rajkumar.driver",
+            "certificate_hash": "4c2e1385fdf58a74dd1d0991cbed73ba6c73a275"
+          }
+        },
+        {
+          "client_id": "1002601441010-vsi251fergrhuimsd2573p3ugfcgnts5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ugotaxi_rajkumar.driver",
+            "certificate_hash": "cc8a38ae000901a2b1611506862f2cc185149ed0"
+          }
+        },
+        {
+          "client_id": "1002601441010-o6s301bgj6hrir1g0t21fmkjim8fempq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAeoPKCQqfkDdE-HFXsn0wvOB31uIZiYhg"
+        },
+        {
+          "current_key": "AIzaSyA29RG-kmbZmXU6BxF2Uo2qqR3_Jr84ltU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1002601441010-o6s301bgj6hrir1g0t21fmkjim8fempq.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "1002601441010-44bjb08tu28lqlaluuj8pntjsardis9q.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.mycompany.ugocabs"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1002601441010:android:97d8f32f1a0150d0bc926b",
+        "android_client_info": {
+          "package_name": "com.ugotaxi_rajkumar.user"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1002601441010-k78veh15fd0g3qgdeskv8sj0d9k4am3k.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ugotaxi_rajkumar.user",
+            "certificate_hash": "73317c6c1eac48ba2932736e84879d13138dc0ea"
+          }
+        },
+        {
+          "client_id": "1002601441010-o4a94n7qpcikhm2dsbdd8ul1p9ak6rbu.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ugotaxi_rajkumar.user",
+            "certificate_hash": "2776f63192ae5415c3932215364cdb90a78e5e41"
+          }
+        },
+        {
+          "client_id": "1002601441010-o6s301bgj6hrir1g0t21fmkjim8fempq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAeoPKCQqfkDdE-HFXsn0wvOB31uIZiYhg"
+        },
+        {
+          "current_key": "AIzaSyA29RG-kmbZmXU6BxF2Uo2qqR3_Jr84ltU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1002601441010-o6s301bgj6hrir1g0t21fmkjim8fempq.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "1002601441010-44bjb08tu28lqlaluuj8pntjsardis9q.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.mycompany.ugocabs"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

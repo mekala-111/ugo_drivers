@@ -59,7 +59,6 @@ class RideRequestOverlay extends StatefulWidget {
 class RideRequestOverlayState extends State<RideRequestOverlay>
     with WidgetsBindingObserver {
   final List<RideRequest> _activeRequests = [];
-  final Map<int, int> _timers = {};
   final Map<int, int> _waitTimers = {};
   final Set<int> _showOtpOverlay = {};
   final Set<int> _paymentPendingRides = {};
@@ -224,7 +223,8 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
     try {
       final updatedRide = RideRequest.fromJson(rawData);
       if (kDebugMode) {
-        debugPrint('UGO_RIDE: handleNewRide id=${updatedRide.id} status=${updatedRide.status.value} (raw=${rawData['ride_status']})');
+        debugPrint(
+            'UGO_RIDE: handleNewRide id=${updatedRide.id} status=${updatedRide.status.value} (raw=${rawData['ride_status']})');
       }
       if (!mounted) return;
       bool shouldShowFloatingRide = false;
@@ -302,9 +302,6 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
         if (!mounted) return;
         setState(() {
           _activeRequests[index] = updatedRide;
-          if (status == RideStatus.searching) {
-            _timers[updatedRide.id] = rideRequestOfferSeconds;
-          }
           if (status == RideStatus.completed) {
             _paymentPendingRides.add(updatedRide.id);
           }
@@ -360,7 +357,8 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
           );
           if (distanceMeters > 3000) {
             if (kDebugMode) {
-              debugPrint('UGO_FILTER: Ride ${updatedRide.id} ignored (too far: ${(distanceMeters / 1000).toStringAsFixed(1)}km)');
+              debugPrint(
+                  'UGO_FILTER: Ride ${updatedRide.id} ignored (too far: ${(distanceMeters / 1000).toStringAsFixed(1)}km)');
             }
             // ✅ Fix: If we ignore a ride and have nothing else, clear the "SEARCHING" ghost status
             if (_activeRequests.isEmpty) {
@@ -388,7 +386,6 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
           if (validStatuses.contains(status)) {
             _activeRequests.add(updatedRide);
             if (status == RideStatus.searching) {
-              _timers[updatedRide.id] = rideRequestOfferSeconds;
               _startAlert(ride: updatedRide);
               _startSearchingPoll(); // Rapido-style: poll to detect when another driver accepts
               RideNotificationService().onNewRideFromSocket(
@@ -467,7 +464,6 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
 
     setState(() {
       _activeRequests.removeWhere((r) => r.id == id);
-      _timers.remove(id);
       _waitTimers.remove(id);
       _showOtpOverlay.remove(id);
       if (_cashCollectedForRideId == id) _cashCollectedForRideId = null;
@@ -516,6 +512,14 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
 
   /// Trip leg pickup → drop (matches request card; not driver → drop).
   Future<String> _formatRoadDropDistance(RideRequest ride) async {
+    // The backend's route quote is the canonical booked distance shared by
+    // rider and driver. Recalculating here could pick a traffic-dependent
+    // alternate route and show a different trip length in the driver UI.
+    final bookedKm = ride.distance;
+    if (bookedKm != null && bookedKm > 0) {
+      return '${bookedKm.toStringAsFixed(1)} km';
+    }
+
     if (ride.pickupLat == 0 ||
         ride.pickupLng == 0 ||
         ride.dropLat == 0 ||
@@ -540,31 +544,14 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
     return '${(meters / 1000).toStringAsFixed(1)} km';
   }
 
-  /// Rapido-style: each SEARCHING offer expires after this many seconds on the driver UI.
-  static const int rideRequestOfferSeconds = 30;
-
   void _startTickTimer() {
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
-      final expiredSearching = <int>[];
       setState(() {
-        _timers.forEach((id, val) {
-          if (val <= 0) return;
-          final next = val - 1;
-          _timers[id] = next;
-          if (next == 0 &&
-              _activeRequests
-                  .any((r) => r.id == id && r.status == RideStatus.searching)) {
-            expiredSearching.add(id);
-          }
-        });
         _waitTimers.forEach((id, val) {
           _waitTimers[id] = val + 1;
         });
       });
-      for (final id in expiredSearching) {
-        unawaited(_rejectRide(id, reason: 'request_timeout'));
-      }
     });
   }
 
@@ -899,12 +886,13 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
         _updateRideStatus(rideId, RideStatus.accepted);
         FFAppState().activeRideId = rideId;
         VoiceService().rideAccepted();
-        
+
         // Grab the ride from local state to get pickup coordinates
         double? pickupLat;
         double? pickupLng;
         try {
-          final acceptedRide = _activeRequests.firstWhere((r) => r.id == rideId);
+          final acceptedRide =
+              _activeRequests.firstWhere((r) => r.id == rideId);
           pickupLat = acceptedRide.pickupLat;
           pickupLng = acceptedRide.pickupLng;
         } catch (_) {}
@@ -913,19 +901,25 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
         setState(() {
           _activeRequests.removeWhere(
               (r) => r.id != rideId && r.status == RideStatus.searching);
-          _timers.removeWhere((key, _) => key != rideId);
         });
         _stopAlert();
 
         // ✅ Uber-style: Auto-launch navigation seamlessly when accepted
-        if (pickupLat != null && pickupLng != null && pickupLat != 0 && pickupLng != 0) {
-          final uri = Uri.parse('google.navigation:q=$pickupLat,$pickupLng&mode=d');
+        if (pickupLat != null &&
+            pickupLng != null &&
+            pickupLat != 0 &&
+            pickupLng != 0) {
+          final uri =
+              Uri.parse('google.navigation:q=$pickupLat,$pickupLng&mode=d');
           canLaunchUrl(uri).then((canLaunch) {
             if (canLaunch) {
               launchUrl(uri, mode: LaunchMode.externalApplication);
             } else {
               // Fallback to standard intent URL
-              launchUrl(Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$pickupLat,$pickupLng&travelmode=driving'), mode: LaunchMode.externalApplication);
+              launchUrl(
+                  Uri.parse(
+                      'https://www.google.com/maps/dir/?api=1&destination=$pickupLat,$pickupLng&travelmode=driving'),
+                  mode: LaunchMode.externalApplication);
             }
           });
         }
@@ -1431,7 +1425,6 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
               top: false,
               child: NewRequestCard(
                 ride: searchingRides.first,
-                remainingTime: _timers[searchingRides.first.id] ?? 0,
                 onAccept: _isAcceptingRide
                     ? null
                     : () => _acceptRide(searchingRides.first.id),
@@ -1484,7 +1477,6 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
                         padding: EdgeInsets.only(bottom: h * 0.01),
                         child: NewRequestCard(
                           ride: r,
-                          remainingTime: _timers[r.id] ?? 0,
                           onAccept:
                               _isAcceptingRide ? null : () => _acceptRide(r.id),
                           onDecline:
