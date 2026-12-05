@@ -36,6 +36,7 @@ export '/account_management/preferred_city_widget.dart'
     show PreferredCityWidget;
 export '/support/support_widget.dart' show SupportWidget;
 export '/wallet/wallet_widget.dart' show WalletWidget;
+export '/driver_packages/driver_packages_widget.dart' show DriverPackagesWidget;
 export '/driver_transactions/driver_transactions_widget.dart'
     show DriverTransactionsWidget;
 export '/add_money/add_money_widget.dart' show AddMoneyWidget;

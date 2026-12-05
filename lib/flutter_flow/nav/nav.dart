@@ -196,6 +196,11 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
               const ErrorBoundary(child: WalletWidget()),
         ),
         FFRoute(
+          name: DriverPackagesWidget.routeName,
+          path: DriverPackagesWidget.routePath,
+          builder: (context, params) => const ErrorBoundary(child: DriverPackagesWidget()),
+        ),
+        FFRoute(
           name: DriverTransactionsWidget.routeName,
           path: DriverTransactionsWidget.routePath,
           builder: (context, params) {

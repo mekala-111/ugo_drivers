@@ -1,7 +1,7 @@
 import '/backend/api_requests/api_calls.dart';
 
 /// Single load of dashboard + earnings + Pro referral V2 for team screens.
-/// Does not expose referred-driver phone numbers in maps returned for UI.
+/// Includes the referred driver's mobile number so the team roster can identify them.
 class TeamReferralSnapshot {
   TeamReferralSnapshot({
     required this.dashboardBody,
@@ -27,12 +27,11 @@ class TeamReferralSnapshot {
   int get proMyTotalFromApi =>
       proMyBody != null ? DriverProReferralMyCall.totalReferrals(proMyBody) : 0;
 
-  List<Map<String, dynamic>> get todayLiveReferrals => _stripPhonesFromList(
-      _listMap(_readList(dashboardBody, ['today_live', 'referrals'])));
+  List<Map<String, dynamic>> get todayLiveReferrals =>
+      _listMap(_readList(dashboardBody, ['today_live', 'referrals']));
 
-  List<Map<String, dynamic>> get yesterdayReferrals =>
-      _stripPhonesFromList(_listMap(
-          _readList(dashboardBody, ['yesterday_statistics', 'referrals'])));
+  List<Map<String, dynamic>> get yesterdayReferrals => _listMap(
+      _readList(dashboardBody, ['yesterday_statistics', 'referrals']));
 
   /// Every referred captain we know about (today row wins, then yesterday, then Pro roster).
   List<Map<String, dynamic>> get mergedTeamMembers {
@@ -41,18 +40,20 @@ class TeamReferralSnapshot {
     void mergeIn(Map<String, dynamic> raw, {bool fromYesterday = false}) {
       final id = _driverId(raw);
       if (id == null) return;
-      final m = _stripPhone(Map<String, dynamic>.from(raw));
+      final m = Map<String, dynamic>.from(raw);
       if (!byId.containsKey(id)) {
         byId[id] = m;
         return;
       }
-      if (fromYesterday) return;
       final cur = byId[id]!;
+      _copyIfEmpty(cur, m, 'mobile_number');
+      if (fromYesterday) return;
       _preferLarger(cur, m, 'pro_rides_completed');
       _preferLarger(cur, m, 'normal_rides_completed');
       _preferLarger(cur, m, 'commission_earned');
       _preferLarger(cur, m, 'commission_earned_by_72');
       _copyIfEmpty(cur, m, 'vehicle_number');
+      _copyIfEmpty(cur, m, 'mobile_number');
       _copyIfEmpty(cur, m, 'matched_rides_now');
       _copyIfEmpty(cur, m, 'additional_rides_needed_to_match');
       _copyIfEmpty(cur, m, 'amount_per_pro_ride');
@@ -71,13 +72,13 @@ class TeamReferralSnapshot {
     for (final e in proList) {
       if (e is! Map) continue;
       final p = Map<String, dynamic>.from(e);
-      p.remove('mobile_number');
       final id = _driverId(p);
       if (id == null) continue;
       if (!byId.containsKey(id)) {
         byId[id] = {
           'driver_id': id,
           'name': (p['name'] ?? 'Captain').toString(),
+          'mobile_number': p['mobile_number'],
           'vehicle_number': null,
           'pro_rides_completed': 0,
           'normal_rides_completed': 0,
@@ -89,6 +90,7 @@ class TeamReferralSnapshot {
         };
       } else {
         final cur = byId[id]!;
+        _copyIfEmpty(cur, p, 'mobile_number');
         if ((cur['amount_per_pro_ride'] == null ||
                 _asNum(cur['amount_per_pro_ride']) == 0) &&
             p['amount_per_pro_ride'] != null) {
@@ -185,16 +187,6 @@ class TeamReferralSnapshot {
     return double.tryParse(v.toString()) ?? 0;
   }
 
-  static Map<String, dynamic> _stripPhone(Map<String, dynamic> m) {
-    m.remove('mobile_number');
-    return m;
-  }
-
-  static List<Map<String, dynamic>> _stripPhonesFromList(
-    List<Map<String, dynamic>> list,
-  ) {
-    return list.map((e) => _stripPhone(Map<String, dynamic>.from(e))).toList();
-  }
 }
 
 /// Parallel fetch for team / referral UIs.

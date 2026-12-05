@@ -102,6 +102,17 @@ class _MenuWidgetState extends State<MenuWidget> {
                   index: 1,
                   child: _buildMenuTile(
                     context,
+                    icon: Icons.card_membership_rounded,
+                    title: 'Packages',
+                    sub: 'Manage ride access',
+                    route: DriverPackagesWidget.routeName,
+                    color: AppColors.primary,
+                  ),
+                ),
+                AnimatedMenuDrop(
+                  index: 2,
+                  child: _buildMenuTile(
+                    context,
                     icon: Icons.account_balance_wallet_rounded,
                     title: FFLocalizations.of(context).getText('menu0004'),
                     sub: FFLocalizations.of(context).getText('menu0005'),
@@ -110,7 +121,7 @@ class _MenuWidgetState extends State<MenuWidget> {
                   ),
                 ),
                 AnimatedMenuDrop(
-                  index: 2,
+                  index: 3,
                   child: _buildMenuTile(
                     context,
                     icon: Icons.stars_rounded,
@@ -121,7 +132,7 @@ class _MenuWidgetState extends State<MenuWidget> {
                   ),
                 ),
                 AnimatedMenuDrop(
-                  index: 3,
+                  index: 4,
                   child: _buildMenuTile(
                     context,
                     icon: Icons.headset_mic_rounded,
@@ -137,7 +148,7 @@ class _MenuWidgetState extends State<MenuWidget> {
 
           /// 3. LOVELY REFERRAL BANNER
           AnimatedMenuDrop(
-            index: 4,
+            index: 5,
             child: _buildReferralCard(context),
           ),
         ],

@@ -242,6 +242,7 @@ class RideNotificationService {
 
   void _onForegroundMessage(RemoteMessage msg) {
     final data = msg.data;
+    if (_isExpiredNotification(data)) return;
     if (data['type'] == 'ride_request') {
       FFAppState().update(() {
         FFAppState().notificationUnreadCount++;
@@ -271,6 +272,7 @@ class RideNotificationService {
 
   void _onMessageOpenedApp(RemoteMessage msg) {
     final data = msg.data;
+    if (_isExpiredNotification(data)) return;
     if (data['type'] == 'ride_chat') {
       final ctx = appNavigatorKey.currentContext;
       if (ctx != null && ctx.mounted) {
@@ -294,6 +296,13 @@ class RideNotificationService {
       FFAppState()
           .update(() => FFAppState().pendingRideIdFromNotification = rideId);
     }
+  }
+
+  bool _isExpiredNotification(Map<String, dynamic> data) {
+    final rawExpiry = data['expires_at'] ?? data['expiresAt'];
+    if (rawExpiry == null) return false;
+    final expiry = DateTime.tryParse(rawExpiry.toString());
+    return expiry != null && !expiry.isAfter(DateTime.now());
   }
 
   void _navigateToHome() {

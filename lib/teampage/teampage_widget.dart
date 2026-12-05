@@ -188,7 +188,7 @@ class _TeampageWidgetState extends State<TeampageWidget>
     return '₹${ReferralDashboardCall.todayPendingCommission(_model.referralData)}';
   }
 
-  /// Merged referrals: dashboard + Pro invite list (no phone)
+  /// Merged referrals: dashboard + Pro invite list, including referred phones.
   List<dynamic> get _referralsList {
     final snap = _teamSnapshot;
     if (snap != null && snap.mergedTeamMembers.isNotEmpty) {
@@ -751,6 +751,7 @@ class _TeampageWidgetState extends State<TeampageWidget>
 
         // ✅ Keys from actual API response
         final name = driver['name']?.toString() ?? 'Unknown';
+        final mobileNumber = driver['mobile_number']?.toString().trim() ?? '';
         final proRides = (driver['pro_rides_completed'] as num?)?.toInt() ?? 0;
         final normalRides =
             (driver['normal_rides_completed'] as num?)?.toInt() ?? 0;
@@ -859,6 +860,26 @@ class _TeampageWidgetState extends State<TeampageWidget>
                                 ),
                               ],
                             ),
+                            if (mobileNumber.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  Icon(Icons.phone_outlined,
+                                      size: 13, color: Colors.grey[600]),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      mobileNumber,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 12,
+                                        color: Colors.grey[700],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                             const SizedBox(height: 6),
                             Row(
                               children: [

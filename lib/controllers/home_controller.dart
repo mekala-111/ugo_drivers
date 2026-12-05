@@ -984,6 +984,17 @@ class HomeController extends ChangeNotifier {
     }
   }
 
+  LocationSettings _buildLocationSettings(int distanceFilter) =>
+      LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: distanceFilter,
+      );
+
+  double get _locationUpdateThreshold =>
+      _normalizedRideStatusBlocksOffline(currentRideStatus)
+          ? _locationUpdateThresholdOnRide
+          : _locationUpdateThresholdIdle;
+
   Future<bool> _updateLocationToServer(Position position) async {
     try {
       final response = await DriverRepository.instance.updateDriver(
@@ -1146,6 +1157,11 @@ class HomeController extends ChangeNotifier {
     _availableDriversTimer = null;
   }
 
+  void _stopHeartbeatTimer() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
   void setUserLocation(LatLng? loc) {
     currentUserLocation = loc;
     _notify();
@@ -1254,6 +1270,33 @@ class HomeController extends ChangeNotifier {
       onServerAutoOffline: (_) => _applyServerOffline(reason: 'stale_sweep'),
     );
     DriverRealtimeSocketService.instance.connect(cb);
+  }
+
+  Future<void> _onSocketReconnected() async {
+    if (_disposed) return;
+    final now = DateTime.now();
+    final lastSync = _lastReconnectSyncAt;
+    if (lastSync != null && now.difference(lastSync) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastReconnectSyncAt = now;
+    _emitWatchEntity();
+
+    final activeRideId = FFAppState().activeRideId;
+    if (activeRideId > 0) onFetchRideById(activeRideId);
+    if (isOnline && _latestPosition != null) {
+      await _updateLocationToServer(_latestPosition!);
+    }
+    if (isOnline) await _fetchAvailableDrivers();
+  }
+
+  void _applyServerOffline({required String reason}) {
+    if (_disposed || isActiveRideBlockingOffline) return;
+    if (kDebugMode) debugPrint('Driver marked offline by server: $reason');
+    isOnline = false;
+    FFAppState().isonline = false;
+    _stopLocationTracking();
+    _notify();
   }
 
   // ── Incentives & Earnings ──────────────────────────────────────────────────
