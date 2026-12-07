@@ -242,6 +242,13 @@ class HomeController extends ChangeNotifier {
       _fetchTodayEarnings(),
       _fetchCaptainDashboard(),
     ]);
+    // The dashboard is the server source of truth for an in-progress ride;
+    // local app state may be lost when Android kills the Play Store build.
+    final activeRideId = FFAppState().activeRideId;
+    if (activeRideId > 0) {
+      currentRideStatus = 'FETCHING';
+      onFetchRideById(activeRideId);
+    }
     isDataLoaded = true;
     _notify();
     _startDriverSocket();
@@ -800,6 +807,12 @@ class HomeController extends ChangeNotifier {
     _lastResumeSyncAt = now;
 
     await _fetchDriverProfile();
+    await _fetchCaptainDashboard();
+    final activeRideId = FFAppState().activeRideId;
+    if (activeRideId > 0) {
+      currentRideStatus = 'FETCHING';
+      onFetchRideById(activeRideId);
+    }
     if (_driverSocketStarted && !_disposed) {
       try {
         DriverRealtimeSocketService.instance.reconnectIfDisconnected();
@@ -1529,6 +1542,22 @@ class HomeController extends ChangeNotifier {
         final d = DriverAppDashboardCall.data(res.jsonBody);
         captainDashboardSummary =
             d != null ? DriverDashboardSummary.fromJson(d) : null;
+        if (d != null && d.containsKey('current_active_ride')) {
+          final activeRide = d['current_active_ride'];
+          final activeRideId = activeRide is Map
+              ? int.tryParse(
+                      '${activeRide['ride_id'] ?? activeRide['id'] ?? ''}') ??
+                  0
+              : 0;
+          if (activeRideId > 0) {
+            FFAppState().activeRideId = activeRideId;
+            final status = activeRide['ride_status']?.toString() ?? '';
+            if (status.isNotEmpty) FFAppState().activeRideStatus = status;
+          } else {
+            FFAppState().activeRideId = 0;
+            FFAppState().activeRideStatus = '';
+          }
+        }
       } else {
         captainDashboardSummary = null;
       }

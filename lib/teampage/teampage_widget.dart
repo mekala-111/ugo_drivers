@@ -31,7 +31,7 @@ class _TeampageWidgetState extends State<TeampageWidget>
   final Color ugoBlue = AppColors.accentBlue;
 
   bool _isLoading = true;
-  Timer? _refreshTimer;
+  bool _isRefreshing = false;
   TeamReferralSnapshot? _teamSnapshot;
 
   @override
@@ -39,13 +39,12 @@ class _TeampageWidgetState extends State<TeampageWidget>
     super.initState();
     _model = createModel(context, () => TeampageModel());
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadReferralData());
-    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) _loadReferralData();
-    });
   }
 
   Future<void> _loadReferralData() async {
-    setState(() => _isLoading = true);
+    if (_isRefreshing || !mounted) return;
+    _isRefreshing = true;
+    if (_teamSnapshot == null) setState(() => _isLoading = true);
 
     try {
       final snapshot = await loadTeamReferralSnapshot(
@@ -95,13 +94,16 @@ class _TeampageWidgetState extends State<TeampageWidget>
         }
       }
 
+      if (!mounted) return;
       setState(() {
         _teamSnapshot = snapshot;
         _model.referralData = dashboardBody;
         _isLoading = false;
       });
     } catch (_) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
+    } finally {
+      _isRefreshing = false;
     }
   }
 
@@ -146,7 +148,6 @@ class _TeampageWidgetState extends State<TeampageWidget>
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
     _model.dispose();
     super.dispose();
   }

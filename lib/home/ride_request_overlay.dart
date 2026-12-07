@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import '/services/local_diagnostic_log.dart';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import '/backend/api_requests/auth_dio.dart';
@@ -187,10 +189,6 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startTickTimer();
-
-    if (FFAppState().activeRideId != 0) {
-      _fetchRideFromBackend(FFAppState().activeRideId);
-    }
   }
 
   @override
@@ -878,7 +876,8 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
         return;
       }
 
-      final acceptRes = await _callAcceptWithRetry(rideId: rideId, driverId: myId);
+      final acceptRes =
+          await _callAcceptWithRetry(rideId: rideId, driverId: myId);
       if (!mounted) return;
       final accepted = acceptRes.succeeded &&
           (AcceptRideCall.success(acceptRes.jsonBody) ?? true);
@@ -928,7 +927,8 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
           var apiMsg = AcceptRideCall.message(acceptRes.jsonBody)?.trim();
           if (apiMsg == null || apiMsg.isEmpty) {
             if (acceptRes.statusCode == -1) {
-              apiMsg = 'No connection to the server. Check your internet and try again.';
+              apiMsg =
+                  'No connection to the server. Check your internet and try again.';
             } else if (acceptRes.statusCode >= 500) {
               apiMsg =
                   'Server busy (HTTP ${acceptRes.statusCode}). Please try again.';
@@ -960,7 +960,8 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
           } else if (code != null && code >= 500) {
             msg = 'Server busy (HTTP $code). Please try again.';
           } else if (e.response == null) {
-            msg = 'No connection to the server. Check your internet and try again.';
+            msg =
+                'No connection to the server. Check your internet and try again.';
           }
           if (kDebugMode) {
             debugPrint(
@@ -978,8 +979,8 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
   }
 
   Future<void> _updateRideStatus(int rideId, RideStatus status) async {
+    final payload = status.value.toLowerCase();
     try {
-      final payload = status.value.toLowerCase();
       await authDio().post('${Config.baseUrl}/api/drivers/update-ride-status',
           data: {
             'ride_id': rideId,
@@ -990,7 +991,57 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
             'Authorization': 'Bearer ${FFAppState().accessToken}'
           }));
       _updateLocalRideStatus(rideId, status);
-    } catch (e) {
+      unawaited(LocalDiagnosticLog.instance.event(
+        'ride_status_update_succeeded',
+        fields: {'status': status.value},
+      ));
+    } catch (e, stack) {
+      var message = 'Could not update the ride status. Please try again.';
+      if (e is DioException) {
+        final responseData = e.response?.data;
+        if (responseData is Map && responseData['message'] is String) {
+          message = responseData['message'] as String;
+        } else if (e.response == null) {
+          message =
+              'Could not reach the server. Check your connection and try again.';
+        }
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 5),
+        ));
+      }
+      try {
+        unawaited(LocalDiagnosticLog.instance.error(
+          'ride_status_update_failed',
+          error: e,
+          stack: stack,
+          fields: {
+            'status': status.value,
+            'http_status': e is DioException
+                ? e.response?.statusCode ?? 'network'
+                : 'unknown',
+          },
+        ));
+        final crashlytics = FirebaseCrashlytics.instance;
+        await crashlytics.log(
+          'Driver API failed: POST /api/drivers/update-ride-status; status=$payload',
+        );
+        await crashlytics.recordError(
+          StateError('POST /api/drivers/update-ride-status failed'),
+          stack,
+          reason: 'Driver ride status update request failed',
+          information: <Object>[
+            'ride_status=$payload',
+            'http_status=${e is DioException ? e.response?.statusCode ?? 'network' : 'unknown'}',
+          ],
+          fatal: false,
+        );
+      } catch (_) {
+        // Crash reporting must not prevent the driver from seeing the API error.
+      }
       if (kDebugMode) debugPrint('Status Update Error: $e');
     }
   }
@@ -1020,7 +1071,29 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
           c.clear();
         }
       }
-    } catch (e) {
+    } catch (e, stack) {
+      unawaited(LocalDiagnosticLog.instance.error(
+        'ride_otp_verification_failed',
+        error: e,
+        stack: stack,
+        fields: {
+          'http_status': e is DioException
+              ? e.response?.statusCode ?? 'network'
+              : 'unknown',
+        },
+      ));
+      try {
+        final crashlytics = FirebaseCrashlytics.instance;
+        await crashlytics.log('Driver API failed: POST /api/rides/verify-otp');
+        await crashlytics.recordError(
+          StateError('POST /api/rides/verify-otp failed'),
+          stack,
+          reason: 'Driver OTP verification request failed',
+          fatal: false,
+        );
+      } catch (_) {
+        // Crash reporting must not interfere with the OTP error feedback.
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(FFLocalizations.of(context).getText('ride0003'))));

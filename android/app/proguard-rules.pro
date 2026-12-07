@@ -27,6 +27,8 @@
 # --- Gson / JSON (used by Firebase, HTTP) ---
 -keepattributes Signature
 -keepattributes *Annotation*
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
 -dontwarn sun.misc.**
 -keep class com.google.gson.** { *; }
 -keep class * implements com.google.gson.TypeAdapterFactory

@@ -30,8 +30,8 @@ class TeamReferralSnapshot {
   List<Map<String, dynamic>> get todayLiveReferrals =>
       _listMap(_readList(dashboardBody, ['today_live', 'referrals']));
 
-  List<Map<String, dynamic>> get yesterdayReferrals => _listMap(
-      _readList(dashboardBody, ['yesterday_statistics', 'referrals']));
+  List<Map<String, dynamic>> get yesterdayReferrals =>
+      _listMap(_readList(dashboardBody, ['yesterday_statistics', 'referrals']));
 
   /// Every referred captain we know about (today row wins, then yesterday, then Pro roster).
   List<Map<String, dynamic>> get mergedTeamMembers {
@@ -41,6 +41,11 @@ class TeamReferralSnapshot {
       final id = _driverId(raw);
       if (id == null) return;
       final m = Map<String, dynamic>.from(raw);
+      final mobile =
+          m['mobile_number'] ?? m['phone_number'] ?? m['phone'] ?? m['mobile'];
+      if (mobile != null && mobile.toString().trim().isNotEmpty) {
+        m['mobile_number'] = mobile.toString().trim();
+      }
       if (!byId.containsKey(id)) {
         byId[id] = m;
         return;
@@ -186,7 +191,6 @@ class TeamReferralSnapshot {
     if (v is num) return v.toDouble();
     return double.tryParse(v.toString()) ?? 0;
   }
-
 }
 
 /// Parallel fetch for team / referral UIs.

@@ -302,6 +302,10 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun hideRideRequest() {
+        getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .edit()
+            .remove("flutter.pendingBackgroundRideRequestJson")
+            .apply()
         RideEventRepository.clearState()
     }
 

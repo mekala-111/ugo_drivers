@@ -3,6 +3,7 @@ package com.ugotaxi_rajkumar.driver
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.animation.ValueAnimator
 import android.graphics.PixelFormat
@@ -20,6 +21,7 @@ import android.widget.FrameLayout
 import android.media.MediaPlayer
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import org.json.JSONObject
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
@@ -68,6 +70,13 @@ class CaptainBubbleService : Service() {
     private val prefBubbleX = "bubble_x"
     private val prefBubbleY = "bubble_y"
     private val prefBubblePosSet = "bubble_pos_set"
+    private val backgroundRidePrefsName = "FlutterSharedPreferences"
+    private val backgroundRidePrefsKey = "flutter.pendingBackgroundRideRequestJson"
+    private lateinit var backgroundRidePrefs: SharedPreferences
+    private val backgroundRidePrefsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == backgroundRidePrefsKey) restorePendingBackgroundRideRequest(prefs)
+        }
     
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var lastRideState: RideState = RideState.Idle
@@ -90,11 +99,61 @@ class CaptainBubbleService : Service() {
             bubbleOwner = this
         }
 
+        backgroundRidePrefs =
+            getSharedPreferences(backgroundRidePrefsName, Context.MODE_PRIVATE)
+        backgroundRidePrefs.registerOnSharedPreferenceChangeListener(
+            backgroundRidePrefsListener
+        )
+        restorePendingBackgroundRideRequest(backgroundRidePrefs)
+
         serviceScope.launch {
             RideEventRepository.rideState.collectLatest { state ->
                 lastRideState = state
                 applyRideState(state)
             }
+        }
+    }
+
+    private fun restorePendingBackgroundRideRequest(prefs: SharedPreferences) {
+        val raw = prefs.getString(backgroundRidePrefsKey, null)
+        if (raw.isNullOrBlank()) {
+            if (lastRideState is RideState.NewRequest) {
+                RideEventRepository.clearState()
+            }
+            return
+        }
+
+        try {
+            val payload = JSONObject(raw)
+            val rideId = payload.optInt("rideId", 0)
+            val expiresAtMs = payload.optLong("expiresAtMs", 0L)
+            if (rideId <= 0 || expiresAtMs <= System.currentTimeMillis()) {
+                prefs.edit().remove(backgroundRidePrefsKey).apply()
+                return
+            }
+
+            RideEventRepository.updateState(
+                RideState.NewRequest(
+                    id = rideId,
+                    fare = payload.optString("fare").ifBlank { "See app" },
+                    paymentMethod = payload.optString("paymentMethod")
+                        .ifBlank { "Unknown" },
+                    pickupDistance = payload.optString("pickupDistance")
+                        .ifBlank { "--" },
+                    dropDistance = payload.optString("dropDistance")
+                        .ifBlank { "--" },
+                    pickup = payload.optString("pickup").ifBlank {
+                        "Pickup details available after opening app"
+                    },
+                    drop = payload.optString("drop").ifBlank {
+                        "Open app for destination details"
+                    },
+                    isPro = payload.optBoolean("isPro", false)
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to restore background ride request", e)
+            prefs.edit().remove(backgroundRidePrefsKey).apply()
         }
     }
 
@@ -583,6 +642,10 @@ class CaptainBubbleService : Service() {
     }
 
     private fun sendActionToMain(action: String, rideId: Int) {
+        if (::backgroundRidePrefs.isInitialized) {
+            backgroundRidePrefs.edit().remove(backgroundRidePrefsKey).apply()
+        }
+
         // 1. If decline, persist immediately from native so Flutter sees it on cold start.
         if (action == "decline") {
             try {
@@ -854,6 +917,11 @@ class CaptainBubbleService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         serviceScope.cancel()
+        if (::backgroundRidePrefs.isInitialized) {
+            backgroundRidePrefs.unregisterOnSharedPreferenceChangeListener(
+                backgroundRidePrefsListener
+            )
+        }
         hideBubble()
         hideRideRequestOverlay()
         synchronized(CaptainBubbleService::class.java) {

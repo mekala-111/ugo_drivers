@@ -5,6 +5,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import '/config.dart';
 import '/backend/api_requests/api_manager.dart';
+import '/services/local_diagnostic_log.dart';
 
 /// Singleton Socket.IO client for driver home: dispatch rooms, ride updates, chat banners.
 ///
@@ -91,6 +92,7 @@ class DriverRealtimeSocketService {
 
     s.onConnect((_) {
       _log('CONNECTED id=${s.id}');
+      unawaited(LocalDiagnosticLog.instance.event('socket_connected'));
       _emitWatchEntityWithRetry(reason: 'onConnect');
       // Fires for automatic reconnects too (socket_io_client emits connect on each).
       // After a drop, events sent while we were away are lost: let the controller
@@ -110,6 +112,7 @@ class DriverRealtimeSocketService {
 
     s.onReconnect((_) {
       _log('RECONNECTED id=${s.id}');
+      unawaited(LocalDiagnosticLog.instance.event('socket_reconnected'));
       _emitWatchEntityWithRetry(reason: 'onReconnect');
     });
 
@@ -125,11 +128,19 @@ class DriverRealtimeSocketService {
 
     s.onConnectError((dynamic e) {
       _log('connect_error $e');
+      unawaited(LocalDiagnosticLog.instance.error(
+        'socket_connect_failed',
+        error: e is Object ? e : null,
+      ));
       _handleHandshakeRejection(e);
     });
 
     s.onDisconnect((dynamic reason) {
       _log('DISCONNECT reason=$reason');
+      unawaited(LocalDiagnosticLog.instance.event(
+        'socket_disconnected',
+        fields: {'reason': reason?.toString() ?? 'unknown'},
+      ));
     });
 
     s.on('connect_timeout', (dynamic d) {
@@ -209,17 +220,25 @@ class DriverRealtimeSocketService {
     s.off('watch_entity_ack');
     s.off('driver_auto_offline');
 
-    s.on('driver_rides', guard(cb.onSocketRideData));
+    s.on('driver_rides', guard((data) {
+      unawaited(
+          LocalDiagnosticLog.instance.event('socket_driver_rides_received'));
+      cb.onSocketRideData(data);
+    }));
     s.on(
       'ride_updated',
       guard((data) {
         if (kDebugMode) debugPrint('🔔 Socket ride_updated event: $data');
+        unawaited(
+            LocalDiagnosticLog.instance.event('socket_ride_updated_received'));
         cb.onSocketRideData(data);
       }),
     );
 
     s.on('ride_expired', guard((data) {
       if (kDebugMode) debugPrint('🔔 Socket ride_expired event: $data');
+      unawaited(
+          LocalDiagnosticLog.instance.event('socket_ride_expired_received'));
       if (data is! Map) return;
       final d = Map<String, dynamic>.from(Map.from(data));
       final rideId = d['ride_id'] ?? d['rideId'];
@@ -250,7 +269,9 @@ class DriverRealtimeSocketService {
     // Deliberately separate from driver_updated, which drives KYC routing.
     s.on('driver_auto_offline', guard((dynamic d) {
       _log('driver_auto_offline $d');
-      final m = d is Map ? Map<String, dynamic>.from(Map.from(d)) : <String, dynamic>{};
+      final m = d is Map
+          ? Map<String, dynamic>.from(Map.from(d))
+          : <String, dynamic>{};
       cb.onServerAutoOffline?.call(m);
     }));
   }
@@ -338,7 +359,8 @@ class DriverRealtimeSocketService {
     if (token.isEmpty) return;
     _log('handshake rejected: $code');
     unawaited(ApiManager.handleAuthFailure(
-      status: code == 'ACCOUNT_BLOCKED' || code == 'ACCOUNT_INACTIVE' ? 403 : 401,
+      status:
+          code == 'ACCOUNT_BLOCKED' || code == 'ACCOUNT_INACTIVE' ? 403 : 401,
       body: {'code': code},
       requestToken: token,
       alreadyRetried: false,

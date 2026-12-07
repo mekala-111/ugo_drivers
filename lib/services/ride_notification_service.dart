@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:convert';
+import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:ugo_driver/constants/app_colors.dart';
@@ -8,6 +10,7 @@ import 'package:ugo_driver/app_state.dart';
 import 'package:ugo_driver/flutter_flow/nav/nav.dart';
 import 'package:ugo_driver/home/home_widget.dart';
 import 'package:ugo_driver/notifications/ride_chat_in_app_banner.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const String _kChannelId = 'ride_requests';
 const String _kChannelName = 'New Ride Requests';
@@ -16,10 +19,19 @@ const String _kGeneralChannelName = 'General Updates';
 const int _kRideRequestNotificationId = 9001;
 const int _kOnlineStatusNotificationId = 9002;
 
+bool _isExpiredNotification(Map<String, dynamic> data) {
+  final rawExpiry = data['expires_at'] ?? data['expiresAt'];
+  if (rawExpiry == null) return false;
+  final expiry = DateTime.tryParse(rawExpiry.toString());
+  return expiry != null && !expiry.isAfter(DateTime.now());
+}
+
 /// Must be top-level for background isolate.
 @pragma('vm:entry-point')
 Future<void> firebaseBackgroundMessageHandler(RemoteMessage msg) async {
-  if (msg.data.containsKey('type') && msg.data['type'] == 'ride_request') {
+  if (msg.data['type'] == 'ride_request' &&
+      !_isExpiredNotification(msg.data)) {
+    ui.DartPluginRegistrant.ensureInitialized();
     await _showRideNotificationInBackground(msg);
   }
 }
@@ -39,6 +51,41 @@ Future<void> _showRideNotificationInBackgroundImpl(RemoteMessage msg) async {
   final data = msg.data;
   final rideId =
       data['ride_id']?.toString() ?? data['rideId']?.toString() ?? '0';
+  final parsedRideId = int.tryParse(rideId) ?? 0;
+  if (parsedRideId <= 0) return;
+
+  // The Android service owns the cross-app card. Persist the FCM request so
+  // the service can display it even when the main Flutter UI/socket is asleep.
+  final expiresAtMs = DateTime.now()
+      .add(const Duration(seconds: 30))
+      .millisecondsSinceEpoch;
+  String formatKm(dynamic raw) {
+    final value = raw?.toString().trim() ?? '';
+    if (value.isEmpty) return '--';
+    return value.toLowerCase().endsWith('km') ? value : '$value km';
+  }
+
+  final fareValue = data['fare'] ?? data['estimated_fare'];
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'pendingBackgroundRideRequestJson',
+      jsonEncode({
+        'rideId': parsedRideId,
+        'fare': fareValue == null ? 'See app' : '₹$fareValue',
+        'pickupDistance': formatKm(data['distance']),
+        'dropDistance': formatKm(data['ride_distance_km'] ?? data['drop_distance']),
+        'pickup': data['pickup'] ?? data['pickup_address'] ?? '',
+        'drop': data['drop'] ?? data['drop_address'] ?? '',
+        'paymentMethod': data['payment_method'] ?? data['payment_mode'] ?? '',
+        'isPro': (data['booking_mode'] ?? '').toString().toLowerCase() == 'pro',
+        'expiresAtMs': expiresAtMs,
+      }),
+    );
+  } catch (_) {
+    // Keep the notification available even if native overlay state cannot save.
+  }
+
   final title = msg.notification?.title ?? data['title'] ?? 'New Ride Request!';
   final body =
       msg.notification?.body ?? data['body'] ?? 'Tap to view ride details';
@@ -296,13 +343,6 @@ class RideNotificationService {
       FFAppState()
           .update(() => FFAppState().pendingRideIdFromNotification = rideId);
     }
-  }
-
-  bool _isExpiredNotification(Map<String, dynamic> data) {
-    final rawExpiry = data['expires_at'] ?? data['expiresAt'];
-    if (rawExpiry == null) return false;
-    final expiry = DateTime.tryParse(rawExpiry.toString());
-    return expiry != null && !expiry.isAfter(DateTime.now());
   }
 
   void _navigateToHome() {

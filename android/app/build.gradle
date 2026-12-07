@@ -81,7 +81,9 @@ android {
         staging {
             dimension "environment"
             applicationId "com.ugotaxi_rajkumar.driver.test"
-            versionCode 4027
+            // Keep the staging build installable over the TEST app currently
+            // distributed to devices (versionCode 6027).
+            versionCode 6028
         }
     }
 

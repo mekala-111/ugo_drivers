@@ -269,7 +269,7 @@ class _HomeWidgetState extends State<HomeWidget>
         );
       },
       onSocketRideData: _passDataToOverlay,
-      onFetchRideById: (id) => _overlayKey.currentState?.fetchRideById(id),
+      onFetchRideById: (id) => unawaited(_fetchAndRestoreRideById(id)),
     );
 
     // ✅ Sync state immediately after controller creation to avoid flicker
@@ -724,6 +724,34 @@ class _HomeWidgetState extends State<HomeWidget>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _controller.handlePendingRideFromNotification(rideId);
     });
+  }
+
+  Future<void> _fetchAndRestoreRideById(int rideId) async {
+    if (rideId <= 0 || !mounted) return;
+    try {
+      final response = await RideByIdCall.call(
+        token: FFAppState().accessToken,
+        id: rideId,
+      );
+      if (!mounted) return;
+      if (response.succeeded && response.jsonBody != null) {
+        final body = response.jsonBody;
+        final rideData = body is Map ? body['data'] : null;
+        if (rideData != null) _passDataToOverlay(rideData);
+        return;
+      }
+
+      if (response.statusCode == 404 &&
+          FFAppState().activeRideId == rideId) {
+        FFAppState().activeRideId = 0;
+        FFAppState().activeRideStatus = '';
+        _overlayKey.currentState?.removeRideById(rideId);
+        Provider.of<RideState>(context, listen: false).clearRide();
+        _controller.setRideStatus('IDLE');
+      }
+    } catch (_) {
+      // A temporary network failure must not clear the persisted ride ID.
+    }
   }
 
   void _passDataToOverlay(dynamic data, {int attempt = 0}) {

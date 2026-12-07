@@ -6,6 +6,7 @@ import '/backend/api_requests/api_calls.dart';
 import '/config.dart' as app_config;
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/services/local_diagnostic_log.dart';
 
 // ✅ Custom Staggered Animation Widget
 class AnimatedMenuDrop extends StatelessWidget {
@@ -142,13 +143,25 @@ class _MenuWidgetState extends State<MenuWidget> {
                     color: const Color(0xFFE74C3C), // Vibrant Red
                   ),
                 ),
+                AnimatedMenuDrop(
+                  index: 5,
+                  child: _buildMenuTile(
+                    context,
+                    icon: Icons.bug_report_outlined,
+                    title: 'Share diagnostic logs',
+                    sub: 'Export recent app logs (up to 7 days)',
+                    route: '',
+                    color: const Color(0xFF6C63FF),
+                    onTap: _shareDiagnosticLogs,
+                  ),
+                ),
               ],
             ),
           ),
 
           /// 3. LOVELY REFERRAL BANNER
           AnimatedMenuDrop(
-            index: 5,
+            index: 6,
             child: _buildReferralCard(context),
           ),
         ],
@@ -157,6 +170,17 @@ class _MenuWidgetState extends State<MenuWidget> {
   }
 
   // --- WIDGET BUILDERS ---
+
+  Future<void> _shareDiagnosticLogs() async {
+    try {
+      await LocalDiagnosticLog.instance.shareRecentLogs();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not export diagnostic logs.')),
+      );
+    }
+  }
 
   Widget _buildPremiumHeader(BuildContext context) {
     return InkWell(
@@ -309,6 +333,7 @@ class _MenuWidgetState extends State<MenuWidget> {
     required String sub,
     required String route,
     required Color color,
+    VoidCallback? onTap,
   }) {
     final hPad = Responsive.horizontalPadding(context);
     return Padding(
@@ -331,7 +356,7 @@ class _MenuWidgetState extends State<MenuWidget> {
             borderRadius: BorderRadius.circular(20),
             splashColor: color.withValues(alpha: 0.1),
             highlightColor: color.withValues(alpha: 0.05),
-            onTap: () => context.pushNamed(route),
+            onTap: onTap ?? () => context.pushNamed(route),
             child: Padding(
               padding: const EdgeInsets.all(16.0),
               child: Row(

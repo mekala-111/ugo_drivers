@@ -29,6 +29,7 @@ import '/services/ride_alert_audio_service.dart';
 import '/services/floating_bubble_service.dart';
 import '/services/driver_realtime_socket_service.dart';
 import '/services/session_teardown.dart';
+import '/services/local_diagnostic_log.dart';
 import '/login/login_widget.dart';
 
 /// Hot restart / engine detach tears down native audioplayers before the Dart
@@ -42,6 +43,11 @@ bool _isIgnorableAudioplayersMissingPlugin(Object error) {
 void main() {
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    try {
+      await LocalDiagnosticLog.instance.initialize();
+    } catch (e) {
+      debugPrint('UGO_DIAGNOSTICS: local logging unavailable: $e');
+    }
     GoRouter.optionURLReflectsImperativeAPIs = true;
     usePathUrlStrategy();
 
@@ -116,6 +122,11 @@ void main() {
       await initializeFirebaseAppCheck();
     } catch (e, stack) {
       debugPrint('UGO_STARTUP_ERROR: Initialization failed before runApp: $e');
+      unawaited(LocalDiagnosticLog.instance.error(
+        'startup_initialization_failed',
+        error: e,
+        stack: stack,
+      ));
       if (!kIsWeb) {
         FirebaseCrashlytics.instance.recordError(e, stack, fatal: true);
       }
@@ -127,6 +138,12 @@ void main() {
         return;
       }
       FlutterError.presentError(details);
+      unawaited(LocalDiagnosticLog.instance.error(
+        'flutter_framework_error',
+        error: details.exception,
+        stack: details.stack,
+        fields: {'silent': details.silent},
+      ));
       if (!kIsWeb) {
         final isOverflow =
             details.exceptionAsString().contains('RenderFlex overflowed');
@@ -142,6 +159,11 @@ void main() {
         if (_isIgnorableAudioplayersMissingPlugin(error)) {
           return true;
         }
+        unawaited(LocalDiagnosticLog.instance.error(
+          'uncaught_platform_error',
+          error: error,
+          stack: stack,
+        ));
         FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
         return true;
       };
@@ -159,6 +181,11 @@ void main() {
     if (_isIgnorableAudioplayersMissingPlugin(error)) {
       return;
     }
+    unawaited(LocalDiagnosticLog.instance.error(
+      'uncaught_async_error',
+      error: error,
+      stack: stack,
+    ));
     if (!kIsWeb) {
       FirebaseCrashlytics.instance.recordError(error, stack, fatal: false);
     }
@@ -313,6 +340,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    unawaited(LocalDiagnosticLog.instance.event(
+      'app_lifecycle',
+      fields: {'state': state.name},
+    ));
     if (state == AppLifecycleState.resumed) {
       WakelockPlus.enable();
     } else if (state == AppLifecycleState.paused ||
