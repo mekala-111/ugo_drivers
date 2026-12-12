@@ -649,37 +649,42 @@ class _HomeWidgetState extends State<HomeWidget>
 
   Future<void> _checkAndRequestOverlayPermission() async {
     if (!mounted) return;
-    // Only nag once per app session. If the driver already dismissed the dialog
-    // (granted or denied), we respect their choice until the next app launch.
+    // Avoid duplicate checks within a session; the persisted flag below keeps a
+    // dismissed prompt from returning after logout/login on the same install.
     if (_controller.hasPromptedOverlayThisSession) return;
     _controller.hasPromptedOverlayThisSession = true;
 
     final granted = await FloatingBubbleService.checkOverlayPermission();
-    if (!granted && mounted) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Overlay Permission Required'),
-          content: const Text(
-            'The Captain Bubble needs permission to display over other apps so you can see ride requests while using navigation or other apps.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-              child: const Text('Grant Permission'),
-            ),
-          ],
-        ),
-      );
+    if (granted || !mounted || FFAppState().hasPromptedOverlayPermission) {
+      return;
+    }
 
-      if (proceed == true) {
-        await FloatingBubbleService.requestOverlayPermission();
-      }
+    // Store the choice before showing UI so a dismiss or logout does not cause
+    // the same setup prompt to repeat. Removing app data resets this flag.
+    FFAppState().hasPromptedOverlayPermission = true;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Overlay Permission Required'),
+        content: const Text(
+          'The Captain Bubble needs permission to display over other apps so you can see ride requests while using navigation or other apps.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            child: const Text('Grant Permission'),
+          ),
+        ],
+      ),
+    );
+
+    if (proceed == true) {
+      await FloatingBubbleService.requestOverlayPermission();
     }
   }
 

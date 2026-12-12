@@ -19,6 +19,8 @@ class FFAppState extends ChangeNotifier {
   static const _hasAskedBackgroundLocationKey = 'ff_hasAskedBackgroundLocation';
   static const _hasCompletedPermissionSetupKey =
       'ff_hasCompletedPermissionSetup';
+  static const _hasPromptedOverlayPermissionKey =
+      'ff_hasPromptedOverlayPermission';
   final Set<String> _pendingDocumentUploads = <String>{};
 
   bool isDocumentPendingUpload(String key) =>
@@ -107,6 +109,14 @@ class FFAppState extends ChangeNotifier {
   set hasCompletedPermissionSetup(bool value) {
     _hasCompletedPermissionSetup = value;
     prefs.setBool(_hasCompletedPermissionSetupKey, value);
+    notifyListeners();
+  }
+
+  bool _hasPromptedOverlayPermission = false;
+  bool get hasPromptedOverlayPermission => _hasPromptedOverlayPermission;
+  set hasPromptedOverlayPermission(bool value) {
+    _hasPromptedOverlayPermission = value;
+    prefs.setBool(_hasPromptedOverlayPermissionKey, value);
     notifyListeners();
   }
 
@@ -271,6 +281,10 @@ class FFAppState extends ChangeNotifier {
     _safeInit(() {
       _hasCompletedPermissionSetup =
           prefs.getBool(_hasCompletedPermissionSetupKey) ?? false;
+    });
+    _safeInit(() {
+      _hasPromptedOverlayPermission =
+          prefs.getBool(_hasPromptedOverlayPermissionKey) ?? false;
     });
     _safeInit(() {
       _cachedDriverData = prefs.getString('ff_cachedDriverData') ?? '';
@@ -1582,6 +1596,8 @@ class FFAppState extends ChangeNotifier {
           prefs.getBool(_hasAskedBackgroundLocationKey) ?? false,
       _hasCompletedPermissionSetupKey:
           prefs.getBool(_hasCompletedPermissionSetupKey) ?? false,
+      _hasPromptedOverlayPermissionKey:
+          prefs.getBool(_hasPromptedOverlayPermissionKey) ?? false,
     };
     await prefs.clear();
     for (final entry in permissionSetupFlags.entries) {
