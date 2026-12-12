@@ -85,6 +85,7 @@ class CaptainBubbleService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        var replacedOwner = false
         createNotificationChannel()
         
         safeStartForeground()
@@ -93,11 +94,13 @@ class CaptainBubbleService : Service() {
 
         synchronized(CaptainBubbleService::class.java) {
             bubbleOwner?.takeIf { it !== this }?.let { previous ->
+                replacedOwner = true
                 previous.hideBubble()
                 previous.hideRideRequestOverlay()
             }
             bubbleOwner = this
         }
+        Log.i(TAG, "service_created instance=${System.identityHashCode(this)} replaced_owner=$replacedOwner package=$packageName")
 
         backgroundRidePrefs =
             getSharedPreferences(backgroundRidePrefsName, Context.MODE_PRIVATE)
@@ -158,6 +161,7 @@ class CaptainBubbleService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.i(TAG, "start_command instance=${System.identityHashCode(this)} action=${intent?.action ?: "none"}")
         when (intent?.action) {
             ACTION_SET_SUPPRESS_OVERLAY -> {
                 suppressBubbleOverlay = intent.getBooleanExtra(EXTRA_SUPPRESS_OVERLAY, suppressBubbleOverlay)
@@ -334,7 +338,10 @@ class CaptainBubbleService : Service() {
     }
 
     private fun showRideRequestOverlay(state: RideState.NewRequest) {
-        if (rideRequestView != null) return
+        if (rideRequestView != null) {
+            Log.i(TAG, "ride_card_create_skipped reason=already_attached ride_id=${state.id}")
+            return
+        }
         if (!hasOverlayPermission()) {
             Log.w(TAG, "Overlay permission missing, skipping ride request overlay")
             return
@@ -697,8 +704,14 @@ class CaptainBubbleService : Service() {
             // Only the currently registered service may own the system overlay.
             // A previous instance can still receive a queued Flow callback while it
             // is being torn down; it must not reclaim ownership or add another view.
-            if (bubbleOwner !== this) return
-            if (bubbleView?.isAttachedToWindow == true || bubbleCreationInProgress) return
+            if (bubbleOwner !== this) {
+                Log.w(TAG, "bubble_create_skipped reason=not_owner instance=${System.identityHashCode(this)}")
+                return
+            }
+            if (bubbleView?.isAttachedToWindow == true || bubbleCreationInProgress) {
+                Log.i(TAG, "bubble_create_skipped reason=already_attached_or_creating instance=${System.identityHashCode(this)}")
+                return
+            }
             bubbleCreationInProgress = true
             try {
                 // Hold the ownership lock until addView and listener setup finish.

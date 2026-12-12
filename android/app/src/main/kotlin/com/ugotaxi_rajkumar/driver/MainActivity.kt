@@ -14,6 +14,7 @@ import android.os.Build
 import android.media.AudioAttributes
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import androidx.annotation.NonNull
 
 class MainActivity: FlutterActivity() {
@@ -211,6 +212,7 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun startFloatingBubbleService() {
+        Log.i("DriverBubble", "start_requested package=$packageName")
         val serviceIntent = Intent(this, CaptainBubbleService::class.java).apply {
             action = CaptainBubbleService.ACTION_SET_SUPPRESS_OVERLAY
             putExtra(

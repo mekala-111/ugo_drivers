@@ -58,6 +58,13 @@ class RideRequestOverlay extends StatefulWidget {
   RideRequestOverlayState createState() => RideRequestOverlayState();
 }
 
+class _RideStatusHttpException implements Exception {
+  const _RideStatusHttpException(this.statusCode, this.body);
+
+  final int statusCode;
+  final dynamic body;
+}
+
 class RideRequestOverlayState extends State<RideRequestOverlay>
     with WidgetsBindingObserver {
   final List<RideRequest> _activeRequests = [];
@@ -981,39 +988,47 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
   Future<void> _updateRideStatus(int rideId, RideStatus status) async {
     final payload = status.value.toLowerCase();
     try {
-      final response = await authDio().post(
-          '${Config.baseUrl}/api/drivers/update-ride-status',
-          data: {
-            'ride_id': rideId,
-            'status': payload,
-            'driver_id': FFAppState().driverid
-          },
-          options: Options(
-            contentType: Headers.jsonContentType,
-            headers: {'Authorization': 'Bearer ${FFAppState().accessToken}'},
-          ));
+      final response = await authHttpPostJson(
+        '${Config.baseUrl}/api/drivers/update-ride-status',
+        {
+          'ride_id': rideId,
+          'status': payload,
+          'driver_id': FFAppState().driverid,
+        },
+        diagnosticName: 'ride_status_update',
+      );
+      final responseBody = _decodeRideHttpBody(response.body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw _RideStatusHttpException(response.statusCode, responseBody);
+      }
       _updateLocalRideStatus(rideId, status);
       unawaited(LocalDiagnosticLog.instance.event(
         'ride_status_update_succeeded',
         fields: {
           'status': status.value,
           'http_status': response.statusCode,
-          'response_type': response.data.runtimeType,
-          'response_keys': response.data is Map
-              ? (response.data as Map).keys.toList()
-              : 'not_map',
+          'response_type': responseBody.runtimeType,
+          'response_keys':
+              responseBody is Map ? responseBody.keys.toList() : 'not_map',
         },
       ));
     } catch (e, stack) {
       var message = 'Could not update the ride status. Please try again.';
-      if (e is DioException) {
-        final responseData = e.response?.data;
+      if (e is _RideStatusHttpException) {
+        final responseData = e.body;
         if (responseData is Map && responseData['message'] is String) {
           message = responseData['message'] as String;
-        } else if (e.response == null) {
-          message =
-              'Could not reach the server. Check your connection and try again.';
+        } else {
+          message = 'Could not update ride (HTTP ${e.statusCode}). Try again.';
         }
+      } else if (e is DioException && e.response?.data is Map) {
+        final responseData = e.response!.data as Map;
+        if (responseData['message'] is String) {
+          message = responseData['message'] as String;
+        }
+      } else if (e is DioException && e.response == null) {
+        message =
+            'Could not reach the server. Check your connection and try again.';
       }
       final reconciledStatus = await _reconcileRideStatus(rideId, status);
       final reconciled = reconciledStatus != null;
@@ -1043,12 +1058,15 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
             'status': status.value,
             'ride_id': rideId,
             'base_host': Uri.tryParse(Config.baseUrl)?.host ?? 'unknown',
+            'error_type': e.runtimeType,
             'dio_type': e is DioException ? e.type.name : 'not_dio',
             'dio_message': e is DioException ? e.message : null,
             'cause_type': e is DioException ? e.error?.runtimeType : null,
-            'http_status': e is DioException
-                ? e.response?.statusCode ?? 'network'
-                : 'unknown',
+            'http_status': e is _RideStatusHttpException
+                ? e.statusCode
+                : e is DioException
+                    ? e.response?.statusCode ?? 'network'
+                    : 'transport_error',
             'reconciled_from_server': reconciled,
           },
         ));
@@ -1062,7 +1080,7 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
           reason: 'Driver ride status update request failed',
           information: <Object>[
             'ride_status=$payload',
-            'http_status=${e is DioException ? e.response?.statusCode ?? 'network' : 'unknown'}',
+            'http_status=${e is _RideStatusHttpException ? e.statusCode : e is DioException ? e.response?.statusCode ?? 'network' : 'transport_error'}',
           ],
           fatal: false,
         );
@@ -1076,15 +1094,14 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
   Future<RideStatus?> _reconcileRideStatus(
       int rideId, RideStatus requestedStatus) async {
     try {
-      final response = await authDio()
-          .get(
-            '${Config.baseUrl}/api/rides/$rideId',
-            options: Options(headers: {
-              'Authorization': 'Bearer ${FFAppState().accessToken}'
-            }),
-          )
-          .timeout(const Duration(seconds: 6));
-      final body = response.data;
+      final response = await authHttpGet(
+        '${Config.baseUrl}/api/rides/$rideId',
+        diagnosticName: 'ride_status_reconcile',
+      ).timeout(const Duration(seconds: 8));
+      final body = _decodeRideHttpBody(response.body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw _RideStatusHttpException(response.statusCode, body);
+      }
       final rawRide = body is Map && body['data'] is Map ? body['data'] : body;
       if (rawRide is! Map) {
         unawaited(LocalDiagnosticLog.instance.event(
@@ -1120,14 +1137,24 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
         stack: stack,
         fields: {
           'requested_status': requestedStatus.value,
-          'http_status': error is DioException
-              ? error.response?.statusCode ?? 'network'
-              : 'unknown',
+          'http_status': error is _RideStatusHttpException
+              ? error.statusCode
+              : error is DioException
+                  ? error.response?.statusCode ?? 'network'
+                  : 'transport_error',
           'dio_type': error is DioException ? error.type.name : 'not_dio',
           'cause_type': error is DioException ? error.error?.runtimeType : null,
         },
       ));
       return null;
+    }
+  }
+
+  dynamic _decodeRideHttpBody(String body) {
+    try {
+      return jsonDecode(body);
+    } catch (_) {
+      return body;
     }
   }
 

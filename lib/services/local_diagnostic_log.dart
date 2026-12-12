@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -18,7 +19,17 @@ class LocalDiagnosticLog {
   Future<void> initialize() async {
     await _ensureDirectory();
     await _prune();
-    await event('app_started');
+    try {
+      final info = await PackageInfo.fromPlatform();
+      await event('app_started', fields: {
+        'package': info.packageName,
+        'app_version': info.version,
+        'build_number': info.buildNumber,
+      });
+    } catch (error, stack) {
+      await this.error('app_version_unavailable', error: error, stack: stack);
+      await event('app_started');
+    }
   }
 
   Future<void> _ensureDirectory() async {

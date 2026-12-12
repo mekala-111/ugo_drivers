@@ -14,12 +14,6 @@ if (localPropertiesFile.exists()) {
     }
 }
 
-def flutterVersionCode = localProperties.getProperty('flutter.versionCode')
-if (flutterVersionCode == null) flutterVersionCode = '1'
-
-def flutterVersionName = localProperties.getProperty('flutter.versionName')
-if (flutterVersionName == null) flutterVersionName = '1.0'
-
 def mapsApiKey = localProperties.getProperty('MAPS_API_KEY', '')
 
 def keystoreProperties = new Properties()
@@ -66,8 +60,10 @@ android {
         applicationId "com.ugotaxi_rajkumar.driver"
         minSdkVersion 26
         targetSdkVersion 36
-        versionCode flutterVersionCode.toInteger()
-        versionName flutterVersionName
+        // Keep the published version in pubspec.yaml authoritative. Older
+        // local.properties values can otherwise create an APK older than Play.
+        versionCode flutter.versionCode
+        versionName flutter.versionName
         multiDexEnabled true
         manifestPlaceholders += [MAPS_API_KEY: mapsApiKey ?: ""]
     }

@@ -18,6 +18,7 @@ import '/providers/ride_provider.dart';
 import '/services/ride_notification_service.dart';
 import '/services/route_polyline_service.dart';
 import '/services/floating_bubble_service.dart';
+import '/services/local_diagnostic_log.dart';
 import 'home_model.dart';
 import 'ride_request_model.dart';
 import 'ride_request_overlay.dart';
@@ -619,15 +620,36 @@ class _HomeWidgetState extends State<HomeWidget>
           final granted = await FloatingBubbleService.checkOverlayPermission();
           if (granted) {
             await RideNotificationService().hideOnlineNotification();
-            final running = await FloatingBubbleService.isBubbleServiceRunning();
+            final running =
+                await FloatingBubbleService.isBubbleServiceRunning();
+            unawaited(LocalDiagnosticLog.instance.event(
+              'bubble_service_sync',
+              fields: {
+                'online': _controller.isOnline,
+                'foreground': inForeground,
+                'overlay_permission': true,
+                'service_running_before_sync': running,
+                'action': running ? 'reuse' : 'start',
+              },
+            ));
             if (!running) {
               await FloatingBubbleService.startFloatingBubble(
                 overlaySuppressedInitially: inForeground,
               );
             }
-            await FloatingBubbleService.setBubbleOverlaySuppressed(inForeground);
+            await FloatingBubbleService.setBubbleOverlaySuppressed(
+                inForeground);
             _bubbleVisible = true;
           } else {
+            unawaited(LocalDiagnosticLog.instance.event(
+              'bubble_service_sync',
+              fields: {
+                'online': _controller.isOnline,
+                'foreground': inForeground,
+                'overlay_permission': false,
+                'action': 'stop_and_show_notification',
+              },
+            ));
             if (await FloatingBubbleService.isBubbleServiceRunning()) {
               await FloatingBubbleService.stopFloatingBubble();
             }
@@ -636,7 +658,17 @@ class _HomeWidgetState extends State<HomeWidget>
           }
         } else {
           await RideNotificationService().hideOnlineNotification();
-          if (await FloatingBubbleService.isBubbleServiceRunning()) {
+          final running = await FloatingBubbleService.isBubbleServiceRunning();
+          unawaited(LocalDiagnosticLog.instance.event(
+            'bubble_service_sync',
+            fields: {
+              'online': _controller.isOnline,
+              'foreground': inForeground,
+              'service_running_before_sync': running,
+              'action': running ? 'stop' : 'already_stopped',
+            },
+          ));
+          if (running) {
             await FloatingBubbleService.stopFloatingBubble();
           }
           _bubbleVisible = false;
@@ -746,8 +778,7 @@ class _HomeWidgetState extends State<HomeWidget>
         return;
       }
 
-      if (response.statusCode == 404 &&
-          FFAppState().activeRideId == rideId) {
+      if (response.statusCode == 404 && FFAppState().activeRideId == rideId) {
         FFAppState().activeRideId = 0;
         FFAppState().activeRideStatus = '';
         _overlayKey.currentState?.removeRideById(rideId);

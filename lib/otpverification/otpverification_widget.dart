@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import '/auth/login_timestamp.dart';
 import '/notifications/ride_chat_in_app_banner.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '/services/local_diagnostic_log.dart';
 import 'otpverification_model.dart';
 export 'otpverification_model.dart';
 
@@ -46,7 +47,13 @@ class _OtpverificationWidgetState extends State<OtpverificationWidget> {
 
   Future<bool> _needsPermissionSetup() async {
     final appState = FFAppState();
-    if (appState.hasCompletedPermissionSetup) return false;
+    if (appState.hasCompletedPermissionSetup) {
+      unawaited(LocalDiagnosticLog.instance.event(
+        'permission_setup_skipped',
+        fields: {'reason': 'installation_setup_already_completed'},
+      ));
+      return false;
+    }
 
     // Older app versions always opened the permission explainer after OTP.
     // Adopt existing OS grants so upgrading does not show that flow again.
@@ -58,10 +65,29 @@ class _OtpverificationWidgetState extends State<OtpverificationWidget> {
       if (locationGranted &&
           (notifications.isGranted || notifications.isLimited)) {
         appState.hasCompletedPermissionSetup = true;
+        unawaited(LocalDiagnosticLog.instance.event(
+          'permission_setup_skipped',
+          fields: {
+            'reason': 'os_permissions_already_granted',
+            'location': location.name,
+            'notifications': notifications.name,
+          },
+        ));
         return false;
       }
+      unawaited(LocalDiagnosticLog.instance.event(
+        'permission_setup_required',
+        fields: {
+          'location': location.name,
+          'notifications': notifications.name,
+        },
+      ));
     } catch (error) {
       debugPrint('[permissions] status check failed: $error');
+      unawaited(LocalDiagnosticLog.instance.error(
+        'permission_status_check_failed',
+        error: error,
+      ));
     }
     return true;
   }
@@ -74,6 +100,14 @@ class _OtpverificationWidgetState extends State<OtpverificationWidget> {
     }
 
     if (!mounted) return;
+    // Treat the permission explainer as a one-time installation prompt. Persist
+    // before opening it so backing out or an interrupted app session does not
+    // cause it to appear again after the next login.
+    FFAppState().hasCompletedPermissionSetup = true;
+    unawaited(LocalDiagnosticLog.instance.event(
+      'permission_setup_prompted',
+      fields: {'scope': 'installation'},
+    ));
     await Navigator.push(
       context,
       MaterialPageRoute(
