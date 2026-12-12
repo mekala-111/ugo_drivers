@@ -981,19 +981,28 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
   Future<void> _updateRideStatus(int rideId, RideStatus status) async {
     final payload = status.value.toLowerCase();
     try {
-      await authDio().post('${Config.baseUrl}/api/drivers/update-ride-status',
+      final response = await authDio().post(
+          '${Config.baseUrl}/api/drivers/update-ride-status',
           data: {
             'ride_id': rideId,
             'status': payload,
             'driver_id': FFAppState().driverid
           },
-          options: Options(headers: {
-            'Authorization': 'Bearer ${FFAppState().accessToken}'
-          }));
+          options: Options(
+            contentType: Headers.jsonContentType,
+            headers: {'Authorization': 'Bearer ${FFAppState().accessToken}'},
+          ));
       _updateLocalRideStatus(rideId, status);
       unawaited(LocalDiagnosticLog.instance.event(
         'ride_status_update_succeeded',
-        fields: {'status': status.value},
+        fields: {
+          'status': status.value,
+          'http_status': response.statusCode,
+          'response_type': response.data.runtimeType,
+          'response_keys': response.data is Map
+              ? (response.data as Map).keys.toList()
+              : 'not_map',
+        },
       ));
     } catch (e, stack) {
       var message = 'Could not update the ride status. Please try again.';
@@ -1006,10 +1015,22 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
               'Could not reach the server. Check your connection and try again.';
         }
       }
+      final reconciledStatus = await _reconcileRideStatus(rideId, status);
+      final reconciled = reconciledStatus != null;
+      if (reconciled) {
+        unawaited(LocalDiagnosticLog.instance.event(
+          'ride_status_reconciled_after_error',
+          fields: {
+            'requested_status': status.value,
+            'server_status': reconciledStatus.value,
+          },
+        ));
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(message),
-          backgroundColor: Colors.red,
+          content:
+              Text(reconciled ? 'Ride status confirmed by server.' : message),
+          backgroundColor: reconciled ? Colors.green : Colors.red,
           duration: const Duration(seconds: 5),
         ));
       }
@@ -1020,9 +1041,15 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
           stack: stack,
           fields: {
             'status': status.value,
+            'ride_id': rideId,
+            'base_host': Uri.tryParse(Config.baseUrl)?.host ?? 'unknown',
+            'dio_type': e is DioException ? e.type.name : 'not_dio',
+            'dio_message': e is DioException ? e.message : null,
+            'cause_type': e is DioException ? e.error?.runtimeType : null,
             'http_status': e is DioException
                 ? e.response?.statusCode ?? 'network'
                 : 'unknown',
+            'reconciled_from_server': reconciled,
           },
         ));
         final crashlytics = FirebaseCrashlytics.instance;
@@ -1044,6 +1071,84 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
       }
       if (kDebugMode) debugPrint('Status Update Error: $e');
     }
+  }
+
+  Future<RideStatus?> _reconcileRideStatus(
+      int rideId, RideStatus requestedStatus) async {
+    try {
+      final response = await authDio()
+          .get(
+            '${Config.baseUrl}/api/rides/$rideId',
+            options: Options(headers: {
+              'Authorization': 'Bearer ${FFAppState().accessToken}'
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+      final body = response.data;
+      final rawRide = body is Map && body['data'] is Map ? body['data'] : body;
+      if (rawRide is! Map) {
+        unawaited(LocalDiagnosticLog.instance.event(
+          'ride_status_reconcile_unusable_response',
+          fields: {
+            'http_status': response.statusCode,
+            'response_type': body.runtimeType,
+          },
+        ));
+        return null;
+      }
+      final rideData = Map<String, dynamic>.from(rawRide);
+      final serverStatus =
+          RideStatusX.fromString(rideData['ride_status']?.toString());
+      unawaited(LocalDiagnosticLog.instance.event(
+        'ride_status_reconcile_result',
+        fields: {
+          'http_status': response.statusCode,
+          'requested_status': requestedStatus.value,
+          'server_status': serverStatus.value,
+          'response_keys': rideData.keys.toList(),
+        },
+      ));
+      if (_isStatusAtOrBeyond(serverStatus, requestedStatus)) {
+        _updateLocalRideStatus(rideId, serverStatus);
+        return serverStatus;
+      }
+      return null;
+    } catch (error, stack) {
+      unawaited(LocalDiagnosticLog.instance.error(
+        'ride_status_reconcile_failed',
+        error: error,
+        stack: stack,
+        fields: {
+          'requested_status': requestedStatus.value,
+          'http_status': error is DioException
+              ? error.response?.statusCode ?? 'network'
+              : 'unknown',
+          'dio_type': error is DioException ? error.type.name : 'not_dio',
+          'cause_type': error is DioException ? error.error?.runtimeType : null,
+        },
+      ));
+      return null;
+    }
+  }
+
+  bool _isStatusAtOrBeyond(RideStatus actual, RideStatus requested) {
+    const order = <RideStatus, int>{
+      RideStatus.searching: 0,
+      RideStatus.driverAssigned: 1,
+      RideStatus.accepted: 2,
+      RideStatus.arrived: 3,
+      RideStatus.qrScanned: 4,
+      RideStatus.started: 5,
+      RideStatus.onTrip: 6,
+      RideStatus.inProgress: 6,
+      RideStatus.pickedUp: 6,
+      RideStatus.completed: 7,
+    };
+    final actualOrder = order[actual];
+    final requestedOrder = order[requested];
+    return actualOrder != null &&
+        requestedOrder != null &&
+        actualOrder >= requestedOrder;
   }
 
   Future<void> _verifyOtp(int rideId) async {
