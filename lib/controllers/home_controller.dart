@@ -14,6 +14,7 @@ import 'package:ugo_driver/backend/api_requests/api_calls.dart'
     show
         DriverIdfetchCall,
         DriverAppDashboardCall,
+        GetDriverIncentivesCall,
         GetAllDriversCall,
         NotificationHistoryCall,
         AddMoneyToWalletCall,
@@ -806,6 +807,9 @@ class HomeController extends ChangeNotifier {
     }
     _lastResumeSyncAt = now;
 
+    // Incentive plans and progress can be changed server-side while the app is
+    // backgrounded. Refresh the driver's full incentive list on return.
+    unawaited(_fetchIncentiveData());
     await _fetchDriverProfile();
     await _fetchCaptainDashboard();
     final activeRideId = FFAppState().activeRideId;
@@ -1289,7 +1293,8 @@ class HomeController extends ChangeNotifier {
     if (_disposed) return;
     final now = DateTime.now();
     final lastSync = _lastReconnectSyncAt;
-    if (lastSync != null && now.difference(lastSync) < const Duration(seconds: 3)) {
+    if (lastSync != null &&
+        now.difference(lastSync) < const Duration(seconds: 3)) {
       return;
     }
     _lastReconnectSyncAt = now;
@@ -1325,7 +1330,7 @@ class HomeController extends ChangeNotifier {
       isLoadingIncentives = true;
       _notify();
 
-      final response = await DriverRepository.instance.getDriverIncentives(
+      final response = await GetDriverIncentivesCall.call(
         token: FFAppState().accessToken,
         driverId: FFAppState().driverid,
       );
@@ -1335,11 +1340,12 @@ class HomeController extends ChangeNotifier {
         final incentivesArray =
             getJsonField(response.jsonBody, r'''$.data''', true);
 
-        if (incentivesArray != null && incentivesArray is List) {
+        if (incentivesArray is List) {
           // 🎯 Filter to show ONLY currently running incentives
           // Completed or locked incentives are hidden from the main panel
           final runningIncentives = incentivesArray
-              .where((item) => item['progress_status'] == 'ongoing')
+              .where(
+                  (item) => (item['progress_status'] ?? 'ongoing') == 'ongoing')
               .toList();
 
           if (kDebugMode) {
@@ -1415,8 +1421,10 @@ class HomeController extends ChangeNotifier {
               id: item['id'] ?? 0,
               targetRides: item['target_rides'] ?? 0,
               completedRides: item['completed_rides'] ?? 0,
-              rewardAmount:
-                  double.tryParse(item['reward_amount'] ?? '0') ?? 0.0,
+              rewardAmount: double.tryParse(
+                    (item['reward_amount'] ?? '0').toString(),
+                  ) ??
+                  0.0,
               isLocked: false,
               description: inc?['name'],
               startTime: inc?['start_time']?.toString(),
@@ -1426,14 +1434,19 @@ class HomeController extends ChangeNotifier {
           }).toList()
             ..sort((a, b) => a.targetRides.compareTo(b.targetRides));
         } else {
-          incentiveTiers = [];
+          if (kDebugMode) {
+            debugPrint(
+                '⚠️ Incentives response had no data list; keeping last successful values.');
+          }
         }
       } else {
-        incentiveTiers = [];
+        if (kDebugMode) {
+          debugPrint(
+              '⚠️ Incentives request failed (HTTP ${response.statusCode}); keeping last successful values.');
+        }
       }
     } catch (e) {
       if (kDebugMode) debugPrint('Error fetching incentive data: $e');
-      incentiveTiers = [];
     } finally {
       if (!_disposed) {
         isLoadingIncentives = false;

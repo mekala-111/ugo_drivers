@@ -14,6 +14,11 @@ class FFAppState extends ChangeNotifier {
 
   FFAppState._internal();
   static const _pendingDocumentUploadsKey = 'ff_pendingDocumentUploads';
+  static const _hasSeenPostLoginScreensKey = 'ff_hasSeenPostLoginScreens';
+  static const _hasSeenGoOnlinePermissionsKey = 'ff_hasSeenGoOnlinePermissions';
+  static const _hasAskedBackgroundLocationKey = 'ff_hasAskedBackgroundLocation';
+  static const _hasCompletedPermissionSetupKey =
+      'ff_hasCompletedPermissionSetup';
   final Set<String> _pendingDocumentUploads = <String>{};
 
   bool isDocumentPendingUpload(String key) =>
@@ -77,7 +82,7 @@ class FFAppState extends ChangeNotifier {
   bool get hasSeenPostLoginScreens => _hasSeenPostLoginScreens;
   set hasSeenPostLoginScreens(bool value) {
     _hasSeenPostLoginScreens = value;
-    prefs.setBool('ff_hasSeenPostLoginScreens', value);
+    prefs.setBool(_hasSeenPostLoginScreensKey, value);
     notifyListeners();
   }
 
@@ -85,7 +90,7 @@ class FFAppState extends ChangeNotifier {
   bool get hasSeenGoOnlinePermissions => _hasSeenGoOnlinePermissions;
   set hasSeenGoOnlinePermissions(bool value) {
     _hasSeenGoOnlinePermissions = value;
-    prefs.setBool('ff_hasSeenGoOnlinePermissions', value);
+    prefs.setBool(_hasSeenGoOnlinePermissionsKey, value);
     notifyListeners();
   }
 
@@ -93,7 +98,15 @@ class FFAppState extends ChangeNotifier {
   bool get hasAskedBackgroundLocation => _hasAskedBackgroundLocation;
   set hasAskedBackgroundLocation(bool value) {
     _hasAskedBackgroundLocation = value;
-    prefs.setBool('ff_hasAskedBackgroundLocation', value);
+    prefs.setBool(_hasAskedBackgroundLocationKey, value);
+    notifyListeners();
+  }
+
+  bool _hasCompletedPermissionSetup = false;
+  bool get hasCompletedPermissionSetup => _hasCompletedPermissionSetup;
+  set hasCompletedPermissionSetup(bool value) {
+    _hasCompletedPermissionSetup = value;
+    prefs.setBool(_hasCompletedPermissionSetupKey, value);
     notifyListeners();
   }
 
@@ -245,15 +258,19 @@ class FFAppState extends ChangeNotifier {
     });
     _safeInit(() {
       _hasSeenPostLoginScreens =
-          prefs.getBool('ff_hasSeenPostLoginScreens') ?? false;
+          prefs.getBool(_hasSeenPostLoginScreensKey) ?? false;
     });
     _safeInit(() {
       _hasSeenGoOnlinePermissions =
-          prefs.getBool('ff_hasSeenGoOnlinePermissions') ?? false;
+          prefs.getBool(_hasSeenGoOnlinePermissionsKey) ?? false;
     });
     _safeInit(() {
       _hasAskedBackgroundLocation =
-          prefs.getBool('ff_hasAskedBackgroundLocation') ?? false;
+          prefs.getBool(_hasAskedBackgroundLocationKey) ?? false;
+    });
+    _safeInit(() {
+      _hasCompletedPermissionSetup =
+          prefs.getBool(_hasCompletedPermissionSetupKey) ?? false;
     });
     _safeInit(() {
       _cachedDriverData = prefs.getString('ff_cachedDriverData') ?? '';
@@ -1553,7 +1570,23 @@ class FFAppState extends ChangeNotifier {
   }
 
   Future<void> clearAppState() async {
+    // Logout clears driver-specific session data, but OS permission setup is
+    // installation-scoped. Preserve these flags just as Android preserves the
+    // actual permission grants. They reset naturally when app data is removed.
+    final permissionSetupFlags = <String, bool>{
+      _hasSeenPostLoginScreensKey:
+          prefs.getBool(_hasSeenPostLoginScreensKey) ?? false,
+      _hasSeenGoOnlinePermissionsKey:
+          prefs.getBool(_hasSeenGoOnlinePermissionsKey) ?? false,
+      _hasAskedBackgroundLocationKey:
+          prefs.getBool(_hasAskedBackgroundLocationKey) ?? false,
+      _hasCompletedPermissionSetupKey:
+          prefs.getBool(_hasCompletedPermissionSetupKey) ?? false,
+    };
     await prefs.clear();
+    for (final entry in permissionSetupFlags.entries) {
+      await prefs.setBool(entry.key, entry.value);
+    }
     _pendingDocumentUploads.clear();
 
     // Auth

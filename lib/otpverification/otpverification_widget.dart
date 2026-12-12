@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '/auth/firebase_auth/auth_util.dart';
 import '/backend/api_requests/api_calls.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -41,6 +43,50 @@ class _OtpverificationWidgetState extends State<OtpverificationWidget> {
   Timer? _resendTimer;
   int _timerSeconds = 30; // 30 Second Cool-down
   bool _canResend = false;
+
+  Future<bool> _needsPermissionSetup() async {
+    final appState = FFAppState();
+    if (appState.hasCompletedPermissionSetup) return false;
+
+    // Older app versions always opened the permission explainer after OTP.
+    // Adopt existing OS grants so upgrading does not show that flow again.
+    try {
+      final location = await Geolocator.checkPermission();
+      final notifications = await Permission.notification.status;
+      final locationGranted = location == LocationPermission.whileInUse ||
+          location == LocationPermission.always;
+      if (locationGranted &&
+          (notifications.isGranted || notifications.isLimited)) {
+        appState.hasCompletedPermissionSetup = true;
+        return false;
+      }
+    } catch (error) {
+      debugPrint('[permissions] status check failed: $error');
+    }
+    return true;
+  }
+
+  Future<void> _continueAfterOtp(VoidCallback destination) async {
+    if (!mounted) return;
+    if (!await _needsPermissionSetup()) {
+      if (mounted) destination();
+      return;
+    }
+
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PreLoginPermissionsFlow(
+          onComplete: () {
+            // Installation-scoped: logout must not reset this setup marker.
+            FFAppState().hasCompletedPermissionSetup = true;
+            if (mounted) destination();
+          },
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -491,22 +537,9 @@ class _OtpverificationWidgetState extends State<OtpverificationWidget> {
         FFAppState().refreshToken = LoginCall.refreshToken(jsonResponse) ?? '';
         syncDriverRideChatFcmRegistration();
 
-        if (mounted) {
-          // Before login: Location first, then Notifications.
-          // onComplete navigates to Home (replaces stack) - no pop needed.
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => PreLoginPermissionsFlow(
-                onComplete: () {
-                  if (mounted) {
-                    context.goNamedAuth(HomeWidget.routeName, mounted);
-                  }
-                },
-              ),
-            ),
-          );
-        }
+        await _continueAfterOtp(() {
+          context.goNamedAuth(HomeWidget.routeName, mounted);
+        });
       } else if (_model.apiResultk3y?.statusCode == 404) {
         // ❌ NEW USER -> Go to Registration (First Details)
         lastLoginTime = DateTime.now();
@@ -514,35 +547,22 @@ class _OtpverificationWidgetState extends State<OtpverificationWidget> {
         FFAppState().isRegistered = false;
         FFAppState().registrationStep = 0;
 
-        if (mounted) {
-          // Before login: Location first, then Notifications.
-          // onComplete navigates to firstdetails (replaces stack) - no pop needed.
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => PreLoginPermissionsFlow(
-                onComplete: () {
-                  if (mounted) {
-                    context.goNamedAuth(
-                      'firstdetails',
-                      mounted,
-                      queryParameters: {
-                        'mobile': serializeParam(
-                          widget.mobile,
-                          ParamType.int,
-                        ),
-                        'referalcode': serializeParam(
-                          FFAppState().usedReferralCode,
-                          ParamType.String,
-                        ),
-                      }.withoutNulls,
-                    );
-                  }
-                },
+        await _continueAfterOtp(() {
+          context.goNamedAuth(
+            'firstdetails',
+            mounted,
+            queryParameters: {
+              'mobile': serializeParam(
+                widget.mobile,
+                ParamType.int,
               ),
-            ),
+              'referalcode': serializeParam(
+                FFAppState().usedReferralCode,
+                ParamType.String,
+              ),
+            }.withoutNulls,
           );
-        }
+        });
       } else {
         // Network error or server error
         if (mounted) {
