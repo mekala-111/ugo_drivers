@@ -45,6 +45,7 @@ class RideRequestOverlay extends StatefulWidget {
 
   /// Callback to notify HomeWidget whether to suppress the incentive tracker (e.g. during cash collection).
   final ValueChanged<bool>? onPostRideIncentiveSuppress;
+  final Future<void> Function()? onRecenter;
 
   const RideRequestOverlay({
     super.key,
@@ -52,6 +53,7 @@ class RideRequestOverlay extends StatefulWidget {
     this.onRideComplete,
     this.onGhostRideCleared,
     this.onPostRideIncentiveSuppress,
+    this.onRecenter,
   });
 
   @override
@@ -70,6 +72,7 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
   final List<RideRequest> _activeRequests = [];
   final Map<int, int> _waitTimers = {};
   final Set<int> _showOtpOverlay = {};
+  final Set<int> _verifyingOtpRides = {};
   final Set<int> _paymentPendingRides = {};
   int? _cashCollectedForRideId;
   final Map<int, List<TextEditingController>> _otpControllers = {};
@@ -1179,28 +1182,68 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
   }
 
   Future<void> _verifyOtp(int rideId) async {
+    if (_verifyingOtpRides.contains(rideId)) return;
     final controllers = _otpControllers[rideId];
     if (controllers == null) return;
     final otp = controllers.map((c) => c.text).join();
+    if (otp.length != 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter the complete 4-digit OTP.')),
+      );
+      return;
+    }
+
+    setState(() => _verifyingOtpRides.add(rideId));
+    unawaited(LocalDiagnosticLog.instance.event(
+      'ride_otp_verify_started',
+      fields: {'ride_id': rideId, 'otp_length': otp.length},
+    ));
 
     try {
-      final res = await authDio().post('${Config.baseUrl}/api/rides/verify-otp',
-          data: {'otp': otp, 'ride_id': rideId},
-          options: Options(headers: {
-            'Authorization': 'Bearer ${FFAppState().accessToken}'
-          }));
+      final response = await authHttpPostJson(
+        '${Config.baseUrl}/api/rides/verify-otp',
+        {'otp': otp, 'ride_id': rideId},
+        diagnosticName: 'ride_otp_verify',
+      );
+      final body = _decodeRideHttpBody(response.body);
+      final success = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body is Map &&
+          body['success'] == true;
 
-      if (res.data['success'] == true && mounted) {
-        _showOtpOverlay.remove(rideId);
+      if (success && mounted) {
+        setState(() => _showOtpOverlay.remove(rideId));
         _updateLocalRideStatus(rideId, RideStatus.started);
         VoiceService().rideStarted();
       } else {
+        final message = body is Map && body['message'] is String
+            ? (body['message'] as String).trim()
+            : 'OTP verification failed (HTTP ${response.statusCode}).';
+        final errorCode = body is Map ? body['code'] : null;
+        final remaining = body is Map
+            ? body['remaining_attempts'] ??
+                (body['error'] is Map
+                    ? (body['error'] as Map)['remaining_attempts']
+                    : null)
+            : null;
+        unawaited(LocalDiagnosticLog.instance.event(
+          'ride_otp_verify_rejected',
+          fields: {
+            'ride_id': rideId,
+            'http_status': response.statusCode,
+            'error_code': errorCode,
+            'remaining_attempts': remaining,
+            'message': message,
+          },
+        ));
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(FFLocalizations.of(context).getText('ride0002'))));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
         }
-        for (var c in controllers) {
-          c.clear();
+        if (errorCode == 'INVALID_OTP') {
+          for (var c in controllers) {
+            c.clear();
+          }
         }
       }
     } catch (e, stack) {
@@ -1230,7 +1273,15 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(FFLocalizations.of(context).getText('ride0003'))));
       }
+    } finally {
+      if (mounted) setState(() => _verifyingOtpRides.remove(rideId));
     }
+  }
+
+  void _dismissOtpOverlay(int rideId) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (!mounted) return;
+    setState(() => _showOtpOverlay.remove(rideId));
   }
 
   void _updateLocalRideStatus(int rideId, RideStatus status,
@@ -1544,12 +1595,20 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
             List.generate(4, (_) => TextEditingController());
       }
       return Positioned.fill(
-          child: SafeArea(
-        child: OtpVerificationSheet(
-          otpControllers: _otpControllers[ride.id]!,
-          onVerify: () => _verifyOtp(ride.id),
+        child: SafeArea(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: OtpVerificationSheet(
+              otpControllers: _otpControllers[ride.id]!,
+              onVerify: () => _verifyOtp(ride.id),
+              isVerifying: _verifyingOtpRides.contains(ride.id),
+              onDismiss: () => _dismissOtpOverlay(ride.id),
+              onShareLogs: () => LocalDiagnosticLog.instance.shareRecentLogs(),
+              onRecenter: () => widget.onRecenter?.call(),
+            ),
+          ),
         ),
-      ));
+      );
     }
 
     if (_paymentPendingRides.contains(ride.id) ||

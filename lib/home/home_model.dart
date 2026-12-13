@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '/backend/api_requests/api_calls.dart';
 import '/flutter_flow/flutter_flow_google_map.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -22,7 +24,16 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   ApiCallResponse? apiResultrv8;
   // State field(s) for GoogleMap widget.
   LatLng? googleMapsCenter;
-  final googleMapsController = Completer<GoogleMapController>();
+  Completer<GoogleMapController> googleMapsController =
+      Completer<GoogleMapController>();
+
+  void resetGoogleMapsController() {
+    final previous = googleMapsController;
+    googleMapsController = Completer<GoogleMapController>();
+    if (previous.isCompleted) {
+      unawaited(previous.future.then((controller) => controller.dispose()));
+    }
+  }
 
   @override
   void initState(BuildContext context) {}

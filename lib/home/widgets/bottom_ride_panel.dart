@@ -12,6 +12,7 @@ class BottomRidePanel extends StatelessWidget {
     required this.driverLocation,
     this.onGhostRideCleared,
     this.onPostRideIncentiveSuppress,
+    this.onRecenter,
   });
 
   final GlobalKey<RideRequestOverlayState> overlayKey;
@@ -19,6 +20,7 @@ class BottomRidePanel extends StatelessWidget {
   final LatLng? driverLocation;
   final VoidCallback? onGhostRideCleared;
   final ValueChanged<bool>? onPostRideIncentiveSuppress;
+  final Future<void> Function()? onRecenter;
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +30,7 @@ class BottomRidePanel extends StatelessWidget {
       onGhostRideCleared: onGhostRideCleared,
       driverLocation: driverLocation,
       onPostRideIncentiveSuppress: onPostRideIncentiveSuppress,
+      onRecenter: onRecenter,
     );
   }
 }

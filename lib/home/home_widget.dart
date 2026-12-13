@@ -63,8 +63,9 @@ class _HomeWidgetState extends State<HomeWidget>
 
   final GlobalKey<RideRequestOverlayState> _overlayKey =
       GlobalKey<RideRequestOverlayState>();
-  final GlobalKey<FlutterFlowGoogleMapState> _mapKey =
+  GlobalKey<FlutterFlowGoogleMapState> _mapKey =
       GlobalKey<FlutterFlowGoogleMapState>();
+  bool _isRecoveringMapController = false;
   final GlobalKey<ScaffoldState> scaffoldKey = GlobalKey<ScaffoldState>();
 
   bool _isIncentivePanelExpanded = false;
@@ -967,26 +968,81 @@ class _HomeWidgetState extends State<HomeWidget>
   }
 
   Future<void> _centerMapOnCurrentLocation() async {
-    final currentLoc = _controller.currentUserLocation ??
-        await _controller.refreshCurrentLocationForMap();
-    if (currentLoc == null) return;
+    try {
+      final currentLoc = _controller.currentUserLocation ??
+          await _controller.refreshCurrentLocationForMap();
+      if (currentLoc == null) {
+        await LocalDiagnosticLog.instance.event(
+          'map_recenter_skipped',
+          fields: {'reason': 'location_unavailable'},
+        );
+        return;
+      }
 
-    final ctrl = await _model.googleMapsController.future;
-    if (!mounted) return;
+      final ctrl = await _model.googleMapsController.future
+          .timeout(const Duration(seconds: 5));
+      if (!mounted) return;
 
-    _lastCameraCenter = currentLoc;
-    _lastCameraMoveTime = DateTime.now();
-    await ctrl.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: currentLoc.toGoogleMaps(),
-          zoom: 16.0,
-          tilt: 0.0,
-          bearing: 0.0,
+      _lastCameraCenter = currentLoc;
+      _lastCameraMoveTime = DateTime.now();
+      await ctrl.animateCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(
+            target: currentLoc.toGoogleMaps(),
+            zoom: 16.0,
+            tilt: 0.0,
+            bearing: 0.0,
+          ),
         ),
-      ),
-    );
-    _model.googleMapsCenter = currentLoc;
+      );
+      _model.googleMapsCenter = currentLoc;
+      await LocalDiagnosticLog.instance.event(
+        'map_recenter_succeeded',
+        fields: {'ride_status': _controller.currentRideStatus},
+      );
+    } catch (error, stack) {
+      await LocalDiagnosticLog.instance.error(
+        'map_recenter_failed',
+        error: error,
+        stack: stack,
+        fields: {'ride_status': _controller.currentRideStatus},
+      );
+      if (mounted && !_isRecoveringMapController && _controller.isOnline) {
+        _isRecoveringMapController = true;
+        try {
+          await LocalDiagnosticLog.instance.event('map_view_recovery_started');
+          setState(() {
+            _model.resetGoogleMapsController();
+            _mapKey = GlobalKey<FlutterFlowGoogleMapState>();
+          });
+          final recoveredController = await _model.googleMapsController.future
+              .timeout(const Duration(seconds: 10));
+          if (!mounted) return;
+          final currentLoc = _controller.currentUserLocation;
+          if (currentLoc != null) {
+            await recoveredController.animateCamera(
+              CameraUpdate.newCameraPosition(CameraPosition(
+                target: currentLoc.toGoogleMaps(),
+                zoom: 16,
+                tilt: 0,
+                bearing: 0,
+              )),
+            );
+            _model.googleMapsCenter = currentLoc;
+            await LocalDiagnosticLog.instance
+                .event('map_view_recovery_succeeded');
+          }
+        } catch (recoveryError, recoveryStack) {
+          await LocalDiagnosticLog.instance.error(
+            'map_view_recovery_failed',
+            error: recoveryError,
+            stack: recoveryStack,
+          );
+        } finally {
+          _isRecoveringMapController = false;
+        }
+      }
+    }
   }
 
   bool _isValidMapCoord(double lat, double lng) {
@@ -1528,6 +1584,7 @@ class _HomeWidgetState extends State<HomeWidget>
                             onGhostRideCleared: _onRideComplete,
                             driverLocation:
                                 c.currentUserLocation ?? userLocation,
+                            onRecenter: _centerMapOnCurrentLocation,
                             onPostRideIncentiveSuppress: (suppress) {
                               if (!mounted) return;
                               setState(() =>
