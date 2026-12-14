@@ -1,21 +1,14 @@
 import '/services/firebase_remote_config_service.dart';
 
 class Config {
-  static String get baseUrl {
-    const liveUrl = 'https://ugo-api.icacorp.org';
-    const testUrl = 'https://ugo-api.icacorp.org/test-api';
-    const environment = String.fromEnvironment('APP_ENV', defaultValue: 'live');
-    const explicitUrl = String.fromEnvironment('API_BASE_URL');
-
-    // API_BASE_URL can override APP_ENV for local or temporary builds.
-    if (explicitUrl.isNotEmpty) return explicitUrl;
-    return environment.toLowerCase() == 'test' ? testUrl : liveUrl;
-  }
+  // Live API is reverse-proxied by the aaPanel server at ugotaxi.in.
+  // Keep the production app on this origin so rides use the same backend and DB
+  // as the admin frontend. No build-time override should route a release to the
+  // retired API host or the old test server.
+  static const String baseUrl = 'https://ugotaxi.in';
 
   static String get socketUrl => Uri.parse(baseUrl).origin;
-  static String get socketPath => Uri.parse(baseUrl).path == '/test-api'
-      ? '/test-api/socket.io/'
-      : '/socket.io/';
+  static const String socketPath = '/socket.io/';
 
   static String? fullImageUrl(String? path) {
     if (path == null || path.trim().isEmpty) return null;

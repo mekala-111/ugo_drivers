@@ -55,6 +55,9 @@ class CaptainBubbleService : Service() {
 
         /** Prevent overlapping show requests from adding two WindowManager views. */
         private var bubbleCreationInProgress: Boolean = false
+
+        /** Every bubble window added in this process, including views orphaned by lifecycle races. */
+        private val ownedBubbleViews = LinkedHashSet<View>()
     }
 
     private lateinit var windowManager: WindowManager
@@ -708,15 +711,19 @@ class CaptainBubbleService : Service() {
                 Log.w(TAG, "bubble_create_skipped reason=not_owner instance=${System.identityHashCode(this)}")
                 return
             }
-            // Must test the reference, not isAttachedToWindow: that flag only turns
-            // true on the next layout pass after addView(). Two show requests
-            // handled back-to-back on the main thread (start intent + suppress
-            // intent + Flow collector) both saw "not attached" and each added
-            // a bubble, orphaning the first one on screen.
-            if (bubbleView != null || bubbleCreationInProgress) {
-                Log.i(TAG, "bubble_create_skipped reason=already_attached_or_creating instance=${System.identityHashCode(this)}")
+            if (bubbleCreationInProgress) {
+                Log.i(TAG, "bubble_create_skipped reason=creating instance=${System.identityHashCode(this)}")
                 return
             }
+            bubbleView?.takeIf { it.isAttachedToWindow }?.let { current ->
+                removeOwnedBubbleViewsExcept(current)
+                Log.i(TAG, "bubble_create_skipped reason=already_attached instance=${System.identityHashCode(this)} owned=${ownedBubbleViews.size}")
+                return
+            }
+            // A stale WindowManager view can outlive the instance field during an
+            // activity/service lifecycle race. Remove all tracked windows before
+            // replacing the view, so retries can never stack another bubble.
+            removeOwnedBubbleViews()
             bubbleCreationInProgress = true
             try {
                 // Hold the ownership lock until addView and listener setup finish.
@@ -737,7 +744,7 @@ class CaptainBubbleService : Service() {
             return
         }
 
-        bubbleView = LayoutInflater.from(this).inflate(R.layout.floating_bubble, null)
+        val newBubbleView = LayoutInflater.from(this).inflate(R.layout.floating_bubble, null)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -756,15 +763,15 @@ class CaptainBubbleService : Service() {
         restoreOrDefaultBubblePosition(params, computedBubbleSize, computedBubbleSize)
 
         try {
-            windowManager.addView(bubbleView, params)
-            Log.i(TAG, "Created the single owned floating bubble")
+            windowManager.addView(newBubbleView, params)
+            bubbleView = newBubbleView
+            ownedBubbleViews.add(newBubbleView)
+            Log.i(TAG, "bubble_view_added instance=${System.identityHashCode(this)} owned=${ownedBubbleViews.size}")
         } catch (e: SecurityException) {
             Log.e(TAG, "Failed to add bubble overlay due to missing permission", e)
-            bubbleView = null
             return
         } catch (e: Exception) {
             Log.e(TAG, "Failed to add bubble overlay", e)
-            bubbleView = null
             return
         }
 
@@ -855,7 +862,19 @@ class CaptainBubbleService : Service() {
     }
 
     private fun hideBubble() {
-        bubbleView?.let(::removeBubbleView)
+        synchronized(CaptainBubbleService::class.java) {
+            removeOwnedBubbleViews()
+        }
+    }
+
+    private fun removeOwnedBubbleViews() {
+        removeOwnedBubbleViewsExcept()
+    }
+
+    private fun removeOwnedBubbleViewsExcept(keep: View? = null) {
+        ownedBubbleViews.toList().forEach { view ->
+            if (view !== keep) removeBubbleView(view)
+        }
     }
 
     private fun removeBubbleView(view: View) {
@@ -878,6 +897,10 @@ class CaptainBubbleService : Service() {
             // Never added (addView failed) or already removed.
         } catch (e: Exception) {
             Log.w(TAG, "Could not remove $label overlay", e)
+        } finally {
+            ownedBubbleViews.remove(view)
+            if (bubbleView === view) bubbleView = null
+            Log.i(TAG, "bubble_view_removed instance=${System.identityHashCode(this)} owned=${ownedBubbleViews.size}")
         }
     }
 

@@ -165,14 +165,6 @@ class _AccountSupportWidgetState extends State<AccountSupportWidget> {
     setState(() => isLoading = false);
   }
 
-  // String getFullImageUrl(String? imagePath) {
-  //   if (imagePath == null || imagePath.isEmpty) return '';
-  //   if (imagePath.startsWith('http')) return imagePath;
-  //   const String baseUrl = 'https://ugo-api.icacorp.org';
-  //   String cleanPath = imagePath.startsWith('uploads/') ? imagePath.substring(8) : imagePath;
-  //   return '$baseUrl/$cleanPath';
-  // }
-
   String getFullImageUrl(String? imagePath) {
     if (imagePath == null || imagePath.isEmpty) return '';
     return app_config.Config.fullImageUrl(imagePath) ?? imagePath;

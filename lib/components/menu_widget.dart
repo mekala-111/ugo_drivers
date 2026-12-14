@@ -6,7 +6,6 @@ import '/backend/api_requests/api_calls.dart';
 import '/config.dart' as app_config;
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
-import '/services/local_diagnostic_log.dart';
 
 // ✅ Custom Staggered Animation Widget
 class AnimatedMenuDrop extends StatelessWidget {
@@ -143,18 +142,6 @@ class _MenuWidgetState extends State<MenuWidget> {
                     color: const Color(0xFFE74C3C), // Vibrant Red
                   ),
                 ),
-                AnimatedMenuDrop(
-                  index: 5,
-                  child: _buildMenuTile(
-                    context,
-                    icon: Icons.bug_report_outlined,
-                    title: 'Share diagnostic logs',
-                    sub: 'Export recent app logs (up to 7 days)',
-                    route: '',
-                    color: const Color(0xFF6C63FF),
-                    onTap: _shareDiagnosticLogs,
-                  ),
-                ),
               ],
             ),
           ),
@@ -170,17 +157,6 @@ class _MenuWidgetState extends State<MenuWidget> {
   }
 
   // --- WIDGET BUILDERS ---
-
-  Future<void> _shareDiagnosticLogs() async {
-    try {
-      await LocalDiagnosticLog.instance.shareRecentLogs();
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not export diagnostic logs.')),
-      );
-    }
-  }
 
   Widget _buildPremiumHeader(BuildContext context) {
     return InkWell(

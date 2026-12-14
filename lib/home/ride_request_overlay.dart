@@ -1603,7 +1603,6 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
               onVerify: () => _verifyOtp(ride.id),
               isVerifying: _verifyingOtpRides.contains(ride.id),
               onDismiss: () => _dismissOtpOverlay(ride.id),
-              onShareLogs: () => LocalDiagnosticLog.instance.shareRecentLogs(),
               onRecenter: () => widget.onRecenter?.call(),
             ),
           ),

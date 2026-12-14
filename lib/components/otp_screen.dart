@@ -9,7 +9,6 @@ class OtpVerificationSheet extends StatefulWidget {
   final List<TextEditingController> otpControllers;
   final VoidCallback onVerify;
   final VoidCallback onDismiss;
-  final VoidCallback onShareLogs;
   final VoidCallback onRecenter;
   final bool isVerifying;
 
@@ -21,7 +20,6 @@ class OtpVerificationSheet extends StatefulWidget {
     required this.otpControllers,
     required this.onVerify,
     required this.onDismiss,
-    required this.onShareLogs,
     required this.onRecenter,
     this.isVerifying = false,
     this.displayOtp,
@@ -121,12 +119,6 @@ class _OtpVerificationSheetState extends State<OtpVerificationSheet> {
                                   fontSize: 15,
                                 ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: 'Share diagnostic logs',
-                              onPressed: widget.onShareLogs,
-                              icon: const Icon(Icons.ios_share,
-                                  color: Colors.white),
                             ),
                           ],
                         ),
