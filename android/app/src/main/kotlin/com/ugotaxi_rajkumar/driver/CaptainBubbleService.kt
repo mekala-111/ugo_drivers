@@ -63,7 +63,8 @@ class CaptainBubbleService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var rideCountDown: CountDownTimer? = null
     private var isRideCardCollapsed: Boolean = false
-    
+    private var snapAnimator: ValueAnimator? = null
+
     private val notificationId = 1001
     private val channelId = "floating_bubble_service"
     private val prefsName = "captain_bubble_ui_prefs"
@@ -314,7 +315,8 @@ class CaptainBubbleService : Service() {
             return
         }
         val startX = params.x
-        ValueAnimator.ofInt(startX, targetX).apply {
+        snapAnimator?.cancel()
+        snapAnimator = ValueAnimator.ofInt(startX, targetX).apply {
             duration = 180L
             addUpdateListener { animator ->
                 params.x = animator.animatedValue as Int
@@ -630,9 +632,7 @@ class CaptainBubbleService : Service() {
         rideCountDown?.cancel()
         rideCountDown = null
         rideRequestView?.let {
-            if (it.isAttachedToWindow) {
-                windowManager.removeView(it)
-            }
+            removeOverlayView(it, "ride request")
             rideRequestView = null
         }
         try {
@@ -708,7 +708,12 @@ class CaptainBubbleService : Service() {
                 Log.w(TAG, "bubble_create_skipped reason=not_owner instance=${System.identityHashCode(this)}")
                 return
             }
-            if (bubbleView?.isAttachedToWindow == true || bubbleCreationInProgress) {
+            // Must test the reference, not isAttachedToWindow: that flag only turns
+            // true on the next layout pass after addView(). Two show requests
+            // handled back-to-back on the main thread (start intent + suppress
+            // intent + Flow collector) both saw "not attached" and each added
+            // a bubble, orphaning the first one on screen.
+            if (bubbleView != null || bubbleCreationInProgress) {
                 Log.i(TAG, "bubble_create_skipped reason=already_attached_or_creating instance=${System.identityHashCode(this)}")
                 return
             }
@@ -725,7 +730,8 @@ class CaptainBubbleService : Service() {
     }
 
     private fun createBubbleView() {
-        bubbleView = null
+        // Never drop a reference to a view that may still be in WindowManager.
+        bubbleView?.let(::removeBubbleView)
         if (!hasOverlayPermission()) {
             Log.w(TAG, "Overlay permission missing, skipping floating bubble")
             return
@@ -853,14 +859,25 @@ class CaptainBubbleService : Service() {
     }
 
     private fun removeBubbleView(view: View) {
+        snapAnimator?.cancel()
+        snapAnimator = null
+        removeOverlayView(view, "bubble")
+        if (bubbleView === view) bubbleView = null
+    }
+
+    /**
+     * Removes a view this service added to WindowManager. Does not gate on
+     * isAttachedToWindow: a view added moments ago is registered with
+     * WindowManager but not yet "attached", and skipping it left it on screen
+     * with no reference to remove it later.
+     */
+    private fun removeOverlayView(view: View, label: String) {
         try {
-            if (view.isAttachedToWindow) {
-                windowManager.removeViewImmediate(view)
-            }
+            windowManager.removeViewImmediate(view)
+        } catch (e: IllegalArgumentException) {
+            // Never added (addView failed) or already removed.
         } catch (e: Exception) {
-            Log.w(TAG, "Could not remove stale bubble overlay", e)
-        } finally {
-            if (bubbleView === view) bubbleView = null
+            Log.w(TAG, "Could not remove $label overlay", e)
         }
     }
 
