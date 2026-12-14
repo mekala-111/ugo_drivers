@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:ugo_driver/config.dart';
+import 'package:ugo_driver/backend/api_requests/api_calls.dart';
 
 /// Driving distance (road) aligned with navigation route as closely as possible.
 /// Primary source: Google Directions API route legs distance.
@@ -15,8 +16,13 @@ class RouteDistanceService {
 
   final Map<String, _CachedDistance> _cache = {};
   final Map<String, Future<double?>> _inflight = {};
+  final Map<String, _CachedDrivingRoute> _liveRouteCache = {};
+  final Map<String, Future<DrivingRoute?>> _liveRouteInflight = {};
 
-  Future<double?> getDrivingDistanceKm({
+  /// Gets the road distance and route geometry for the driver's current leg
+  /// through the backend's Google Routes API key.
+  Future<DrivingRoute?> getDrivingRoute({
+    required int rideId,
     required double originLat,
     required double originLng,
     required double destLat,
@@ -25,10 +31,75 @@ class RouteDistanceService {
     if (originLat == 0 || originLng == 0 || destLat == 0 || destLng == 0) {
       return null;
     }
+    // Keep the route origin close to the actual GPS fix. Three decimal places
+    // can move it by as much as ~70 m, enough to skew short remaining legs.
+    // Cache by the coarser 100 m bucket to avoid querying Google on every GPS
+    // update; the returned route keeps its precise origin for the Maps handoff.
+    final routeOriginLat = double.parse(originLat.toStringAsFixed(5));
+    final routeOriginLng = double.parse(originLng.toStringAsFixed(5));
+    final key =
+        '${rideId}_${originLat.toStringAsFixed(3)}_${originLng.toStringAsFixed(3)}_'
+        '${destLat.toStringAsFixed(4)}_${destLng.toStringAsFixed(4)}';
+    final cached = _liveRouteCache[key];
+    if (cached != null && !cached.isExpired) return cached.route;
+    final inflight = _liveRouteInflight[key];
+    if (inflight != null) return inflight;
 
-    // GPS jitter was changing the key every tick (4dp origin), causing a storm
-    // of Directions/Matrix calls from [FutureBuilder] rebuilds on the ride card.
-    // Coarser origin + finer destination keeps cache useful for "driver → point".
+    final future = () async {
+      try {
+        final response = await DriverRemainingRouteCall.call(
+          rideId: rideId,
+          latitude: routeOriginLat,
+          longitude: routeOriginLng,
+        );
+        if (!response.succeeded || response.jsonBody is! Map<String, dynamic>) {
+          debugPrint(
+            'Live remaining-route API failed: HTTP ${response.statusCode}',
+          );
+          return null;
+        }
+        final body = response.jsonBody as Map<String, dynamic>;
+        final data = body['data'] as Map<String, dynamic>?;
+        final metersKm = (data?['distance_km'] as num?)?.toDouble() ?? 0;
+        final encodedValue = data?['route_polyline'];
+        final encoded = encodedValue == null || encodedValue.toString().isEmpty
+            ? null
+            : encodedValue.toString();
+        if (metersKm <= 0) return null;
+
+        final result = DrivingRoute(
+          distanceKm: metersKm,
+          encodedPolyline: encoded,
+          originLat: routeOriginLat,
+          originLng: routeOriginLng,
+        );
+        _liveRouteCache[key] = _CachedDrivingRoute(route: result);
+        return result;
+      } catch (error) {
+        debugPrint('Live Google route lookup failed: $error');
+        return null;
+      } finally {
+        _liveRouteInflight.remove(key);
+      }
+    }();
+    _liveRouteInflight[key] = future;
+    return future;
+  }
+
+  Future<double?> getDrivingDistanceKm({
+    required double originLat,
+    required double originLng,
+    required double destLat,
+    required double destLng,
+    bool strictRoadRoute = false,
+  }) async {
+    if (originLat == 0 || originLng == 0 || destLat == 0 || destLng == 0) {
+      return null;
+    }
+
+    // Live remaining distance must follow the moving driver, while still
+    // ignoring GPS jitter. Refresh the road distance after each ~100m move or
+    // 30 seconds instead of keeping an old driver-to-destination value for hours.
     final key =
         '${originLat.toStringAsFixed(3)}_${originLng.toStringAsFixed(3)}_'
         '${destLat.toStringAsFixed(4)}_${destLng.toStringAsFixed(4)}';
@@ -60,6 +131,7 @@ class RouteDistanceService {
           apiKey = await Config.getGoogleMapsApiKey();
         }
         if (apiKey.isEmpty) {
+          if (strictRoadRoute) return null;
           debugPrint(
               '❌ Google Maps API key is EMPTY. Set "google_maps_api_key" in Firebase Remote Config and publish.');
           final km = straightM / 1000;
@@ -83,6 +155,10 @@ class RouteDistanceService {
           return directionsKm;
         }
 
+        // The navigation badge must reflect a road route from this GPS origin;
+        // do not substitute a straight-line estimate or another routing API.
+        if (strictRoadRoute) return null;
+
         final matrixKm = await _getDistanceMatrixKm(
           originLat: originLat,
           originLng: originLng,
@@ -105,6 +181,7 @@ class RouteDistanceService {
         return 0.05;
       } catch (e) {
         debugPrint('💥 Exception calling Google Maps API: $e');
+        if (strictRoadRoute) return null;
         final straightM = Geolocator.distanceBetween(
           originLat,
           originLng,
@@ -248,7 +325,31 @@ class _CachedDistance {
 
   _CachedDistance({
     required this.km,
-  }) : expiresAt = DateTime.now().add(const Duration(hours: 6));
+  }) : expiresAt = DateTime.now().add(const Duration(seconds: 30));
+
+  bool get isExpired => DateTime.now().isAfter(expiresAt);
+}
+
+class DrivingRoute {
+  final double distanceKm;
+  final String? encodedPolyline;
+  final double originLat;
+  final double originLng;
+
+  const DrivingRoute({
+    required this.distanceKm,
+    required this.encodedPolyline,
+    required this.originLat,
+    required this.originLng,
+  });
+}
+
+class _CachedDrivingRoute {
+  final DrivingRoute route;
+  final DateTime expiresAt;
+
+  _CachedDrivingRoute({required this.route})
+      : expiresAt = DateTime.now().add(const Duration(seconds: 30));
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 }

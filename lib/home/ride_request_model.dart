@@ -19,6 +19,8 @@ class RideRequest {
   final double pickupLng;
   final double dropLat;
   final double dropLng;
+  /// Encoded Google route used by the rider's fare quote, when available.
+  final String? routePolyline;
 
   // 💰 RIDE INFO
   final double? distance;
@@ -52,6 +54,7 @@ class RideRequest {
     required this.pickupLng,
     required this.dropLat,
     required this.dropLng,
+    this.routePolyline,
     this.distance,
     this.estimatedFare,
     this.finalFare,
@@ -118,6 +121,12 @@ class RideRequest {
           _parseToDouble(json['drop_longitude']) ??
           0.0,
 
+      routePolyline: (json['route_polyline'] ??
+              (json['fare_breakdown'] is Map
+                  ? (json['fare_breakdown'] as Map)['route_polyline']
+                  : null))
+          ?.toString(),
+
       distance: _parseToDouble(json['ride_distance_km']),
       estimatedFare: _parseToDouble(json['estimated_fare']) ??
           _parseToDouble(json['fare']),
@@ -165,6 +174,7 @@ class RideRequest {
     double? pickupLng,
     double? dropLat,
     double? dropLng,
+    String? routePolyline,
     double? distance,
     double? estimatedFare,
     double? finalFare,
@@ -192,6 +202,7 @@ class RideRequest {
       pickupLng: pickupLng ?? this.pickupLng,
       dropLat: dropLat ?? this.dropLat,
       dropLng: dropLng ?? this.dropLng,
+      routePolyline: routePolyline ?? this.routePolyline,
       distance: distance ?? this.distance,
       estimatedFare: estimatedFare ?? this.estimatedFare,
       finalFare: finalFare ?? this.finalFare,

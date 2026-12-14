@@ -4,7 +4,9 @@ import 'package:ugo_driver/constants/responsive.dart';
 import 'package:ugo_driver/flutter_flow/flutter_flow_util.dart';
 import 'package:ugo_driver/components/rich_address_from_lat_lng.dart';
 import 'package:ugo_driver/services/ride_navigation_service.dart';
+import 'package:ugo_driver/flutter_flow/lat_lng.dart' as latlng;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:ugo_driver/services/route_distance_service.dart';
 import '../home/ride_request_model.dart';
 
 // --- Wrapper Widget ---
@@ -13,6 +15,7 @@ class RideCompleteOverlay extends StatelessWidget {
   final VoidCallback? onSwipe;
   final bool isLoading;
   final VoidCallback? onChat;
+  final latlng.LatLng? currentDriverLocation;
 
   const RideCompleteOverlay({
     super.key,
@@ -20,6 +23,7 @@ class RideCompleteOverlay extends StatelessWidget {
     this.onSwipe,
     this.isLoading = false,
     this.onChat,
+    this.currentDriverLocation,
   });
 
   @override
@@ -48,11 +52,26 @@ class RideCompleteOverlay extends StatelessWidget {
                         ride.pickupLng != 0 &&
                         ride.dropLat != 0 &&
                         ride.dropLng != 0) {
+                      final location = currentDriverLocation;
+                      final currentLeg = location == null
+                          ? null
+                          : await RouteDistanceService().getDrivingRoute(
+                              rideId: ride.id,
+                              originLat: location.latitude,
+                              originLng: location.longitude,
+                              destLat: ride.dropLat,
+                              destLng: ride.dropLng,
+                            );
                       await RideNavigationService.forBookedTrip(
                         pickupLat: ride.pickupLat,
                         pickupLng: ride.pickupLng,
                         dropLat: ride.dropLat,
                         dropLng: ride.dropLng,
+                        currentLat: currentLeg?.originLat ?? location?.latitude,
+                        currentLng:
+                            currentLeg?.originLng ?? location?.longitude,
+                        routePolyline: currentLeg?.encodedPolyline,
+                        routeStartsAtCurrentLocation: currentLeg != null,
                       );
                     }
                   },
@@ -95,6 +114,7 @@ class RideCompleteOverlay extends StatelessWidget {
             // ✅ The Main Card
             CompleteRideCard(
               ride: ride,
+              currentDriverLocation: currentDriverLocation,
               onSwipe: onSwipe,
               isLoading: isLoading,
               onChat: onChat,
@@ -112,6 +132,7 @@ class CompleteRideCard extends StatelessWidget {
   final VoidCallback? onSwipe;
   final bool isLoading;
   final VoidCallback? onChat;
+  final latlng.LatLng? currentDriverLocation;
 
   const CompleteRideCard({
     super.key,
@@ -119,6 +140,7 @@ class CompleteRideCard extends StatelessWidget {
     this.onSwipe,
     this.isLoading = false,
     this.onChat,
+    this.currentDriverLocation,
   });
 
   static const Color ugoOrange = AppColors.primary;
@@ -193,6 +215,14 @@ class CompleteRideCard extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   fontSize: 16,
                   letterSpacing: 1.0),
+            ),
+          ),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _remainingDistanceBadge(),
             ),
           ),
 
@@ -342,6 +372,62 @@ class CompleteRideCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _remainingDistanceBadge() {
+    final location = currentDriverLocation;
+    if (location == null || ride.dropLat == 0 || ride.dropLng == 0) {
+      return const _DistanceBadge(text: 'Remaining distance unavailable');
+    }
+
+    return FutureBuilder<DrivingRoute?>(
+      future: RouteDistanceService().getDrivingRoute(
+        rideId: ride.id,
+        originLat: location.latitude,
+        originLng: location.longitude,
+        destLat: ride.dropLat,
+        destLng: ride.dropLng,
+      ),
+      builder: (context, snapshot) {
+        final route = snapshot.data;
+        if (route == null) {
+          return _DistanceBadge(
+            text: snapshot.connectionState == ConnectionState.waiting
+                ? 'Remaining distance: calculating…'
+                : 'Remaining distance unavailable',
+          );
+        }
+        final distance = route.distanceKm < 1
+            ? '${(route.distanceKm * 1000).round()} m'
+            : '${route.distanceKm.toStringAsFixed(1)} km';
+        return _DistanceBadge(text: 'Remaining to drop: $distance');
+      },
+    );
+  }
+}
+
+class _DistanceBadge extends StatelessWidget {
+  final String text;
+
+  const _DistanceBadge({required this.text});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF3E8),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Text(
+            text,
+            style: const TextStyle(
+              color: Color(0xFF9A4D00),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      );
 }
 
 // --- Custom Swipe Button  ---

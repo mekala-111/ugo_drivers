@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ugo_driver/constants/app_colors.dart';
 import 'package:ugo_driver/constants/responsive.dart';
 import 'package:ugo_driver/flutter_flow/flutter_flow_util.dart';
+import 'package:ugo_driver/services/route_distance_service.dart';
 
 import 'package:ugo_driver/components/rich_address_from_lat_lng.dart';
 import 'package:ugo_driver/services/ride_navigation_service.dart';
@@ -11,6 +12,7 @@ import '../models/ride_status.dart';
 // --- Main Wrapper Widget ---
 class RideBottomOverlay extends StatelessWidget {
   final RideRequest ride;
+  final LatLng? currentDriverLocation;
   final String formattedWaitTime;
   final VoidCallback onSwipe;
   final VoidCallback onCancel;
@@ -20,6 +22,7 @@ class RideBottomOverlay extends StatelessWidget {
   const RideBottomOverlay({
     super.key,
     required this.ride,
+    this.currentDriverLocation,
     required this.formattedWaitTime,
     required this.onSwipe,
     required this.onCancel,
@@ -50,11 +53,25 @@ class RideBottomOverlay extends StatelessWidget {
                     ride.pickupLng != 0 &&
                     ride.dropLat != 0 &&
                     ride.dropLng != 0) {
+                  final location = currentDriverLocation;
+                  final currentLeg = location == null
+                      ? null
+                      : await RouteDistanceService().getDrivingRoute(
+                          rideId: ride.id,
+                          originLat: location.latitude,
+                          originLng: location.longitude,
+                          destLat: ride.dropLat,
+                          destLng: ride.dropLng,
+                        );
                   await RideNavigationService.forBookedTrip(
                     pickupLat: ride.pickupLat,
                     pickupLng: ride.pickupLng,
                     dropLat: ride.dropLat,
                     dropLng: ride.dropLng,
+                    currentLat: currentLeg?.originLat ?? location?.latitude,
+                    currentLng: currentLeg?.originLng ?? location?.longitude,
+                    routePolyline: currentLeg?.encodedPolyline,
+                    routeStartsAtCurrentLocation: currentLeg != null,
                   );
                 } else {
                   await RideNavigationService.toPickup(
@@ -112,6 +129,7 @@ class RideBottomOverlay extends StatelessWidget {
           type: MaterialType.transparency,
           child: StartRideCard(
             ride: ride,
+            currentDriverLocation: currentDriverLocation,
             formattedWaitTime: formattedWaitTime,
             onSwipe: onSwipe,
             onCancel: onCancel,
@@ -127,6 +145,7 @@ class RideBottomOverlay extends StatelessWidget {
 // --- The Bottom Card ---
 class StartRideCard extends StatelessWidget {
   final RideRequest ride;
+  final LatLng? currentDriverLocation;
   final String formattedWaitTime;
   final VoidCallback onSwipe;
   final VoidCallback onCancel;
@@ -136,6 +155,7 @@ class StartRideCard extends StatelessWidget {
   const StartRideCard({
     super.key,
     required this.ride,
+    this.currentDriverLocation,
     required this.formattedWaitTime,
     required this.onSwipe,
     required this.onCancel,
@@ -150,7 +170,8 @@ class StartRideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    bool isStarted = ride.status == RideStatus.started;
+    bool isStarted =
+        ride.status == RideStatus.started || ride.status == RideStatus.onTrip;
     bool isPro = ride.bookingMode == 'pro';
 
     String btnText = isStarted
@@ -194,6 +215,15 @@ class StartRideCard extends StatelessWidget {
                   fontSize: 15),
             ),
           ),
+
+          if (isStarted)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _remainingDistanceBadge(),
+              ),
+            ),
 
           Padding(
             padding: EdgeInsets.fromLTRB(
@@ -371,6 +401,64 @@ class StartRideCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _remainingDistanceBadge() {
+    final location = currentDriverLocation;
+    if (location == null || ride.dropLat == 0 || ride.dropLng == 0) {
+      return const _RemainingDistanceBadge(
+        text: 'Remaining distance unavailable',
+      );
+    }
+
+    return FutureBuilder<DrivingRoute?>(
+      future: RouteDistanceService().getDrivingRoute(
+        rideId: ride.id,
+        originLat: location.latitude,
+        originLng: location.longitude,
+        destLat: ride.dropLat,
+        destLng: ride.dropLng,
+      ),
+      builder: (context, snapshot) {
+        final route = snapshot.data;
+        if (route == null) {
+          return _RemainingDistanceBadge(
+            text: snapshot.connectionState == ConnectionState.waiting
+                ? 'Remaining distance: calculating…'
+                : 'Remaining distance unavailable',
+          );
+        }
+        final distance = route.distanceKm < 1
+            ? '${(route.distanceKm * 1000).round()} m'
+            : '${route.distanceKm.toStringAsFixed(1)} km';
+        return _RemainingDistanceBadge(text: 'Remaining to drop: $distance');
+      },
+    );
+  }
+}
+
+class _RemainingDistanceBadge extends StatelessWidget {
+  final String text;
+
+  const _RemainingDistanceBadge({required this.text});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF3E8),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Text(
+            text,
+            style: const TextStyle(
+              color: Color(0xFF9A4D00),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      );
 }
 
 // --- Custom Swipe Button Implementation ---

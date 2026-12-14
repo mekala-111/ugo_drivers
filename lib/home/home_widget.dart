@@ -17,6 +17,7 @@ import '/backend/api_requests/api_calls.dart';
 import '/providers/ride_provider.dart';
 import '/services/ride_notification_service.dart';
 import '/services/route_polyline_service.dart';
+import '/services/route_distance_service.dart';
 import '/services/floating_bubble_service.dart';
 import '/services/local_diagnostic_log.dart';
 import 'home_model.dart';
@@ -1249,7 +1250,7 @@ class _HomeWidgetState extends State<HomeWidget>
       return;
     }
 
-    final origin = isAccepted
+    final origin = isAccepted || isStarted
         ? _controller.currentUserLocation
         : latlng.LatLng(rr.pickupLat, rr.pickupLng);
     final destination = isAccepted
@@ -1270,12 +1271,26 @@ class _HomeWidgetState extends State<HomeWidget>
 
     _activeRouteKey = routeKey;
 
-    final points = await RoutePolylineService().getRoutePoints(
-      originLat: origin.latitude,
-      originLng: origin.longitude,
-      destLat: destination.latitude,
-      destLng: destination.longitude,
-    );
+    // Draw the driver's remaining leg from their live position. The stored
+    // fare polyline starts at pickup and represents the full trip, so using it
+    // after the ride starts makes the on-screen route look longer than Maps.
+    final points = isStarted
+        ? RoutePolylineService.decodeEncodedPolyline(
+            (await RouteDistanceService().getDrivingRoute(
+              rideId: rr.id,
+              originLat: origin.latitude,
+              originLng: origin.longitude,
+              destLat: destination.latitude,
+              destLng: destination.longitude,
+            ))
+                ?.encodedPolyline,
+          )
+        : await RoutePolylineService().getRoutePoints(
+            originLat: origin.latitude,
+            originLng: origin.longitude,
+            destLat: destination.latitude,
+            destLng: destination.longitude,
+          );
 
     if (!mounted || _activeRouteKey != routeKey) return;
 

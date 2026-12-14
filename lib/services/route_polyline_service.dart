@@ -12,6 +12,18 @@ class RoutePolylineService {
 
   RoutePolylineService._();
 
+  /// Decodes the route geometry stored with the booked fare quote.
+  static List<latlng.LatLng>? decodeEncodedPolyline(String? encoded) {
+    if (encoded == null || encoded.isEmpty) return null;
+    try {
+      return _decodePolylineToPairs(encoded)
+          .map((p) => latlng.LatLng(p[0], p[1]))
+          .toList(growable: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
   final Map<String, _CachedRoute> _cache = {};
   final Map<String, Future<List<latlng.LatLng>?>> _inflight = {};
 

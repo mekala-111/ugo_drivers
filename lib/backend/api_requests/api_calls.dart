@@ -26,7 +26,9 @@ class LoginCall {
     String? fcmToken,
     String? otp,
   }) async {
-    final body = <String, dynamic>{'firebase_id_token': await _firebaseIdToken()};
+    final body = <String, dynamic>{
+      'firebase_id_token': await _firebaseIdToken()
+    };
     if (otp != null && otp.isNotEmpty) {
       body['mobile'] = mobile?.toString() ?? '';
       body['otp'] = otp;
@@ -1347,6 +1349,25 @@ class RideByIdCall {
   static String? lastName(dynamic response) => castToType<String>(
         getJsonField(response, r'$.data.last_name'),
       );
+}
+
+/// Server-calculated live route from the authenticated driver to the ride drop.
+class DriverRemainingRouteCall {
+  static Future<ApiCallResponse> call({
+    required int rideId,
+    required double latitude,
+    required double longitude,
+  }) async {
+    return ApiManager.instance.makeApiCall(
+      callName: 'driverRemainingRoute',
+      apiUrl: '$_baseUrl/api/drivers/rides/$rideId/remaining-route',
+      callType: ApiCallType.GET,
+      headers: const {},
+      params: {'lat': latitude, 'lng': longitude},
+      returnBody: true,
+      cache: false,
+    );
+  }
 }
 
 class GetCitiesCall {

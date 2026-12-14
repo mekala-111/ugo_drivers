@@ -1785,6 +1785,7 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
         return Positioned.fill(
           child: RideBottomOverlay(
             ride: ride,
+            currentDriverLocation: widget.driverLocation,
             formattedWaitTime: _formatWaitTime(ride.id),
             onSwipe: () {
               setState(() => _showOtpOverlay.add(ride.id));
@@ -1803,6 +1804,7 @@ class RideRequestOverlayState extends State<RideRequestOverlay>
         return Positioned.fill(
           child: RideCompleteOverlay(
             ride: ride,
+            currentDriverLocation: widget.driverLocation,
             onSwipe: _isCompletingRide
                 ? null
                 : () => _completeRide(
